@@ -82,16 +82,27 @@ class StreamingTtsEngineTest {
 
     private class FakeAdapter : AudioPlaybackAdapter {
         override val events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 16)
+        /** The first file of each queue that was started. */
         val played = mutableListOf<String>()
+        val queues = mutableListOf<List<QueuedSentence>>()
+        val appended = mutableListOf<QueuedSentence>()
+        val speeds = mutableListOf<Float>()
         val pitches = mutableListOf<Float>()
         var resumes = 0
         var pauses = 0
         var stops = 0
 
-        override fun playFile(file: File, speed: Float, effectivePitch: Float) {
-            assertTrue(file.isFile)
-            played += file.name
+        override fun playQueue(initialItems: List<QueuedSentence>, speed: Float, effectivePitch: Float) {
+            assertTrue(initialItems.all { it.file.isFile })
+            queues += initialItems
+            played += initialItems.first().file.name
+            speeds += speed
             pitches += effectivePitch
+        }
+
+        override fun appendToQueue(item: QueuedSentence) {
+            assertTrue(item.file.isFile)
+            appended += item
         }
 
         override fun pause() {
@@ -107,6 +118,7 @@ class StreamingTtsEngineTest {
         }
 
         override fun setPlaybackParameters(speed: Float, effectivePitch: Float) {
+            speeds += speed
             pitches += effectivePitch
         }
 
@@ -142,10 +154,14 @@ class StreamingTtsEngineTest {
         runCurrent()
     }
 
-    private fun TestScope.complete() {
-        adapter.events.tryEmit(PlaybackEvent.Completed)
+    private fun TestScope.emit(event: PlaybackEvent) {
+        adapter.events.tryEmit(event)
         runCurrent()
     }
+
+    private fun TestScope.complete() = emit(PlaybackEvent.Completed)
+
+    private fun List<QueuedSentence>.indices() = map { it.sentenceIndex }
 
     @Test
     fun `plays the first sentence as soon as it arrives`() = runTest {
@@ -379,15 +395,140 @@ class StreamingTtsEngineTest {
     }
 
     @Test
-    fun `applies the baseline pitch`() = runTest {
+    fun `applies the hidden baseline speed and pitch`() = runTest {
         val engine = engine()
         start(engine)
         succeed()
+        assertEquals(1.0f, engine.state.value.userSpeed, 0f)
+        assertEquals(1.0f, engine.state.value.userPitch, 0f)
+        assertEquals(1.2f, adapter.speeds.last(), 0.0001f)
         assertEquals(0.9f, adapter.pitches.last(), 0.0001f)
 
-        engine.setSpeedAndPitch(1f, 5f)
+        engine.setSpeedAndPitch(1.5f, 1.1f)
 
+        assertEquals(1.8f, adapter.speeds.last(), 0.0001f)
+        assertEquals(0.99f, adapter.pitches.last(), 0.0001f)
+
+        engine.setSpeedAndPitch(5f, 5f)
+
+        assertEquals(3.6f, adapter.speeds.last(), 0.0001f)
         assertEquals(2.0f, adapter.pitches.last(), 0.0001f)
+    }
+
+    @Test
+    fun `sentences synthesized during playback are appended in order`() = runTest {
+        val engine = engine()
+        start(engine)
+
+        succeed(3)
+
+        assertEquals(listOf(listOf(0)), adapter.queues.map { it.indices() })
+        assertEquals(listOf(1, 2), adapter.appended.indices())
+        assertEquals("Story", adapter.appended.first().title)
+        assertEquals("Sentence 1.", adapter.appended.first().sentenceText)
+    }
+
+    @Test
+    fun `a gapless transition moves on and extends the lookahead`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed(3)
+
+        emit(PlaybackEvent.TransitionedTo(1))
+
+        assertEquals(1, engine.state.value.currentIndex)
+        assertFalse(engine.state.value.isBuffering)
+        assertEquals("Sentence 3.", client.texts.last())
+        succeed()
+        assertEquals(listOf(1, 2, 3), adapter.appended.indices())
+        assertEquals(1, adapter.queues.size)
+    }
+
+    @Test
+    fun `a transition outside the queue is ignored`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed(3)
+        engine.seekToSentence(6)
+
+        emit(PlaybackEvent.TransitionedTo(1))
+
+        assertEquals(6, engine.state.value.currentIndex)
+    }
+
+    @Test
+    fun `a new queue starts with everything already buffered`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed(3)
+
+        engine.seekToSentence(1)
+
+        assertEquals(listOf(1, 2), adapter.queues.last().indices())
+    }
+
+    @Test
+    fun `running out of queue waits for the next sentence`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed()
+
+        complete()
+
+        assertEquals(1, engine.state.value.currentIndex)
+        assertTrue(engine.state.value.isBuffering)
+        succeed()
+        assertEquals("sentence_1.mp3", adapter.played.last())
+        assertFalse(engine.state.value.isBuffering)
+    }
+
+    @Test
+    fun `seeking to an unbuffered sentence keeps the queue while waiting`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed()
+        val stops = adapter.stops
+
+        engine.seekToSentence(6)
+
+        assertEquals(1, adapter.pauses)
+        assertEquals(stops, adapter.stops)
+    }
+
+    @Test
+    fun `sentences buffered while paused are queued for resume`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed()
+        engine.pause()
+
+        succeed(2)
+        engine.resume()
+
+        assertEquals(listOf(1, 2), adapter.appended.indices())
+        assertEquals(1, adapter.queues.size)
+        assertEquals(1, adapter.resumes)
+    }
+
+    @Test
+    fun `remote controls drive the engine`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed(3)
+
+        emit(PlaybackEvent.PauseRequested)
+        assertTrue(engine.state.value.isPaused)
+        assertEquals(1, adapter.pauses)
+
+        emit(PlaybackEvent.PlayRequested)
+        assertTrue(engine.state.value.isPlaying)
+        assertEquals(1, adapter.resumes)
+
+        emit(PlaybackEvent.NextRequested)
+        assertEquals(1, engine.state.value.currentIndex)
+
+        emit(PlaybackEvent.PreviousRequested)
+        assertEquals(0, engine.state.value.currentIndex)
     }
 
     @Test

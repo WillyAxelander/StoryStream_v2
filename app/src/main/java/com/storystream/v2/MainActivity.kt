@@ -1,14 +1,19 @@
 package com.storystream.v2
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.storystream.v2.ui.MainViewModel
@@ -18,6 +23,10 @@ import com.storystream.v2.ui.theme.isDark
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels { MainViewModel.Factory }
+
+    // Playback works either way; a refusal only hides the media notification.
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -33,6 +42,11 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = SystemBarStyle.auto(LightNavScrim, DarkNavScrim) { darkTheme },
                 )
                 onDispose {}
+            }
+
+            // Asked when there is first something to show a notification for.
+            LaunchedEffect(state.miniPlayer.visible) {
+                if (state.miniPlayer.visible) requestNotificationPermissionOnce()
             }
 
             StoryStreamTheme(themeMode = state.themeMode) {
@@ -53,7 +67,19 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshServerStatus()
     }
 
+    private fun requestNotificationPermissionOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (preferences.getBoolean(KEY_ASKED_NOTIFICATIONS, false)) return
+        preferences.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, true).apply()
+        notificationPermission.launch(permission)
+    }
+
     private companion object {
+        const val KEY_ASKED_NOTIFICATIONS = "asked_notification_permission"
+
         // Only visible behind 3-button navigation on older Android versions.
         val LightNavScrim = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
         val DarkNavScrim = Color.argb(0x80, 0x0E, 0x11, 0x17)

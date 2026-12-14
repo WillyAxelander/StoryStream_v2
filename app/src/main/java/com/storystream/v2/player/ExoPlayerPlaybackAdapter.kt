@@ -1,19 +1,24 @@
 package com.storystream.v2.player
 
+import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.MainThread
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import java.io.File
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -28,17 +33,39 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
     /** Created on first use, on the main thread. */
     private var player: ExoPlayer? = null
 
-    override fun playFile(file: File, speed: Float, effectivePitch: Float) = onMain {
-        val active = player ?: createPlayer().also { player = it }
-        active.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+    /**
+     * Keeps [StoryStreamPlaybackService] bound while there is audio, which is what makes Media3
+     * post the media notification and route Bluetooth controls.
+     */
+    private var controller: ListenableFuture<MediaController>? = null
+
+    @MainThread
+    fun getOrCreatePlayer(): ExoPlayer = player ?: createPlayer().also { player = it }
+
+    /** Passes on a command from outside the app; the engine decides what it means. */
+    fun onRemoteCommand(event: PlaybackEvent) {
+        _events.tryEmit(event)
+    }
+
+    override fun playQueue(initialItems: List<QueuedSentence>, speed: Float, effectivePitch: Float) = onMain {
+        val active = getOrCreatePlayer()
+        active.setMediaItems(initialItems.map(::mediaItem), /* startIndex = */ 0, C.TIME_UNSET)
         active.playbackParameters = PlaybackParameters(speed, effectivePitch)
         active.prepare()
         active.play()
+        connectSession()
     }
+
+    override fun appendToQueue(item: QueuedSentence) = onMain { player?.addMediaItem(mediaItem(item)) }
 
     override fun pause() = onMain { player?.pause() }
 
-    override fun resume() = onMain { player?.play() }
+    override fun resume() = onMain {
+        val active = player ?: return@onMain
+        if (active.playbackState == Player.STATE_IDLE) active.prepare()
+        active.play()
+        connectSession()
+    }
 
     override fun stop() = onMain {
         player?.stop()
@@ -50,9 +77,40 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
     }
 
     override fun release() = onMain {
+        disconnectSession()
         player?.release()
         player = null
     }
+
+    /** Unbinds from the playback service, so that it can shut down. */
+    @MainThread
+    fun disconnectSession() {
+        controller?.let(MediaController::releaseFuture)
+        controller = null
+    }
+
+    private fun connectSession() {
+        val existing = controller
+        if (existing != null) {
+            val usable = !existing.isDone || runCatching { existing.get().isConnected }.getOrDefault(false)
+            if (usable) return
+            disconnectSession()
+        }
+        val service = ComponentName(appContext, StoryStreamPlaybackService::class.java)
+        controller = MediaController.Builder(appContext, SessionToken(appContext, service)).buildAsync()
+    }
+
+    private fun mediaItem(item: QueuedSentence): MediaItem = MediaItem.Builder()
+        .setMediaId(item.sentenceIndex.toString())
+        .setUri(Uri.fromFile(item.file))
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(item.title)
+                .setSubtitle(item.sentenceText)
+                .setArtist(ARTIST)
+                .build(),
+        )
+        .build()
 
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == handler.looper) block() else handler.post(block)
@@ -67,11 +125,20 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
         return ExoPlayer.Builder(appContext)
             .setAudioAttributes(attributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
+            // Keeps the CPU and Wi-Fi awake with the screen off, so sentences keep arriving.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply { addListener(listener) }
     }
 
     private val listener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // A playlist change is our own doing, not the player advancing.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+            val index = mediaItem?.mediaId?.toIntOrNull() ?: return
+            _events.tryEmit(PlaybackEvent.TransitionedTo(index))
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) _events.tryEmit(PlaybackEvent.Completed)
         }
@@ -85,5 +152,9 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
                 reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
             if (!playWhenReady && bySystem) _events.tryEmit(PlaybackEvent.PausedBySystem)
         }
+    }
+
+    private companion object {
+        const val ARTIST = "StoryStream"
     }
 }

@@ -145,7 +145,7 @@ class KokoroHttpClientTest {
                 "model" to "kokoro",
                 "input" to "Hello there.",
                 "voice" to "af_heart",
-                "speed" to "1.2",
+                "speed" to "1.0",
                 "response_format" to "mp3",
             ),
             body.mapValues { it.value.jsonPrimitive.content },

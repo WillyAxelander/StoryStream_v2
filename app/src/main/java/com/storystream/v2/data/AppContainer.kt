@@ -8,7 +8,6 @@ import com.storystream.v2.data.storage.LiveCacheManager
 import com.storystream.v2.data.tts.KokoroClient
 import com.storystream.v2.data.tts.KokoroHttpClient
 import com.storystream.v2.domain.text.SentenceSplitter
-import com.storystream.v2.player.AudioPlaybackAdapter
 import com.storystream.v2.player.ExoPlayerPlaybackAdapter
 import com.storystream.v2.player.StreamingTtsEngine
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +30,7 @@ class AppContainer(context: Context) {
     val kokoroClient: KokoroClient = KokoroHttpClient(okHttpClient, json)
     val serverStatusMonitor = ServerStatusMonitor(settingsRepository, kokoroClient, applicationScope)
     val sentenceSplitter = SentenceSplitter()
-    val playbackAdapter: AudioPlaybackAdapter = ExoPlayerPlaybackAdapter(appContext)
+    val playbackAdapter = ExoPlayerPlaybackAdapter(appContext)
     val streamingTtsEngine = StreamingTtsEngine(
         kokoroClient = kokoroClient,
         settingsRepository = settingsRepository,

@@ -47,8 +47,11 @@ class StreamingTtsEngine(
         val wakeUp = Channel<Unit>(Channel.CONFLATED)
         var request: Job? = null
 
-        /** The sentence handed to the player and not yet finished. */
+        /** The sentence the player is on; null if the queue is not usable. */
         var loadedIndex: Int? = null
+
+        /** The last sentence in the player's queue. */
+        var highestQueuedIndex: Int? = null
 
         /** A sentence that failed ahead of time. It is retried when playback reaches it. */
         var failedIndex: Int? = null
@@ -126,7 +129,7 @@ class StreamingTtsEngine(
 
     fun setSpeedAndPitch(speed: Float, pitch: Float) {
         _state.update { it.copy(userSpeed = speed, userPitch = pitch) }
-        playbackAdapter.setPlaybackParameters(speed, effectivePitch(pitch))
+        playbackAdapter.setPlaybackParameters(effectiveSpeed(speed), effectivePitch(pitch))
     }
 
     fun stop() {
@@ -150,6 +153,7 @@ class StreamingTtsEngine(
         val session = session ?: return
         if (byUser || session.failedIndex == index) session.failedIndex = null
         session.loadedIndex = null
+        session.highestQueuedIndex = null
         _state.update {
             it.copy(
                 currentIndex = index,
@@ -160,8 +164,13 @@ class StreamingTtsEngine(
                 errorMessage = null,
             )
         }
-        // A cached file simply replaces the old one; otherwise the old audio has to be silenced.
-        if (!play || cachedFile(session, index) == null) playbackAdapter.stop()
+        // A cached file simply replaces the old queue; otherwise the old audio has to be silenced.
+        // While still playing it is only paused: an empty player would drop the media notification.
+        if (!play) {
+            playbackAdapter.stop()
+        } else if (cachedFile(session, index) == null) {
+            playbackAdapter.pause()
+        }
         playCurrent(session)
         // These come last: the buffer worker may run as soon as it is touched.
         cancelObsoleteRequest(session)
@@ -170,14 +179,35 @@ class StreamingTtsEngine(
 
     private fun playCurrent(session: Session) {
         if (!current.isPlaying) return
-        val index = current.currentIndex
-        val file = cachedFile(session, index)
-        _state.update { it.copy(isBuffering = file == null) }
-        if (file != null) {
-            session.loadedIndex = index
-            playbackAdapter.playFile(file, current.userSpeed, effectivePitch(current.userPitch))
+        val items = bufferedRun(session, current.currentIndex)
+        _state.update { it.copy(isBuffering = items.isEmpty()) }
+        if (items.isEmpty()) return
+        session.loadedIndex = items.first().sentenceIndex
+        session.highestQueuedIndex = items.last().sentenceIndex
+        playbackAdapter.playQueue(items, effectiveSpeed(current.userSpeed), effectivePitch(current.userPitch))
+    }
+
+    /** Extends the player's queue with whatever is now buffered directly after it. */
+    private fun appendBuffered(session: Session) {
+        if (session.loadedIndex == null) return
+        val highest = session.highestQueuedIndex ?: return
+        bufferedRun(session, highest + 1).forEach {
+            playbackAdapter.appendToQueue(it)
+            session.highestQueuedIndex = it.sentenceIndex
         }
     }
+
+    /** The unbroken run of synthesized sentences starting at [start]. */
+    private fun bufferedRun(session: Session, start: Int): List<QueuedSentence> =
+        (start..current.sentences.lastIndex).asSequence()
+            .map { index ->
+                cachedFile(session, index)?.let {
+                    QueuedSentence(index, it, current.title, current.sentences[index])
+                }
+            }
+            .takeWhile { it != null }
+            .filterNotNull()
+            .toList()
 
     /** Null if not synthesized yet, or if the cache has been cleared since. */
     private fun cachedFile(session: Session, index: Int): File? {
@@ -242,7 +272,11 @@ class StreamingTtsEngine(
             }
             session.files[index] = file
             publishBuffered(session)
-            if (index == current.currentIndex && session.loadedIndex != index) playCurrent(session)
+            if (index == current.currentIndex && session.loadedIndex != index) {
+                playCurrent(session)
+            } else {
+                appendBuffered(session)
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -263,10 +297,16 @@ class StreamingTtsEngine(
     private fun onEvent(event: PlaybackEvent) {
         val session = session ?: return
         when (event) {
+            is PlaybackEvent.TransitionedTo -> onTransition(session, event.sentenceIndex)
             PlaybackEvent.Completed -> onCompleted(session)
+            PlaybackEvent.PlayRequested -> resume()
+            PlaybackEvent.PauseRequested -> pause()
+            PlaybackEvent.NextRequested -> nextSentence()
+            PlaybackEvent.PreviousRequested -> previousSentence()
             is PlaybackEvent.PlaybackError -> {
                 if (session.loadedIndex != current.currentIndex) return
                 session.loadedIndex = null
+                session.highestQueuedIndex = null
                 // The file may be damaged, so a retry generates it again.
                 session.files.remove(current.currentIndex)?.delete()
                 publishBuffered(session)
@@ -278,10 +318,21 @@ class StreamingTtsEngine(
         }
     }
 
+    private fun onTransition(session: Session, index: Int) {
+        val loaded = session.loadedIndex ?: return
+        val highest = session.highestQueuedIndex ?: return
+        // Ignores a transition within a queue that has since been replaced.
+        if (index !in current.sentences.indices || index !in loaded..highest) return
+        session.loadedIndex = index
+        _state.update { it.copy(currentIndex = index, isBuffering = false, errorMessage = null) }
+        session.wakeUp.trySend(Unit)
+    }
+
     private fun onCompleted(session: Session) {
         // Ignores a completion that arrives after playback has moved elsewhere.
         if (session.loadedIndex != current.currentIndex) return
         session.loadedIndex = null
+        session.highestQueuedIndex = null
         if (current.currentIndex < current.sentences.lastIndex) {
             moveTo(current.currentIndex + 1, play = current.isPlaying, byUser = false)
         } else {
@@ -291,11 +342,16 @@ class StreamingTtsEngine(
         }
     }
 
+    private fun effectiveSpeed(userSpeed: Float): Float =
+        (userSpeed * KokoroDefaults.BASELINE_SPEED).coerceIn(MIN_SPEED, MAX_SPEED)
+
     private fun effectivePitch(userPitch: Float): Float =
         (userPitch * KokoroDefaults.BASELINE_PITCH).coerceIn(MIN_PITCH, MAX_PITCH)
 
     companion object {
         const val DEFAULT_LOOKAHEAD = 4
+        private const val MIN_SPEED = 0.5f
+        private const val MAX_SPEED = 3.6f
         private const val MIN_PITCH = 0.5f
         private const val MAX_PITCH = 2.0f
     }

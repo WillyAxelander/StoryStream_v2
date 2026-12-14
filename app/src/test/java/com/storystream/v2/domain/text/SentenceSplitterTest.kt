@@ -53,6 +53,50 @@ class SentenceSplitterTest {
         assertSplit("  The   door\nopened\r\nslowly.  ", "The door opened slowly.")
 
     @Test
+    fun `keeps a dialogue tag with its quoted line`() {
+        assertSplit("\"Wait!\" he whispered.", "\"Wait!\" he whispered.")
+        assertSplit("“Really?” she asked. Yes.", "“Really?” she asked.", "Yes.")
+        assertSplit("\"Wait!\" He ran.", "\"Wait!\"", "He ran.")
+    }
+
+    @Test
+    fun `never splits after a title`() = assertSplit(
+        "Dr. Harlow met Capt. Reyes and Prof. Lin.",
+        "Dr. Harlow met Capt. Reyes and Prof. Lin.",
+    )
+
+    @Test
+    fun `ends a sentence on other abbreviations before a capital`() {
+        assertSplit(
+            "She moved to the U.S.A. Tomorrow she starts work.",
+            "She moved to the U.S.A.", "Tomorrow she starts work.",
+        )
+        assertSplit("She is in the U.S.A. today.", "She is in the U.S.A. today.")
+        assertSplit("Bags, hats, etc. The rest stayed.", "Bags, hats, etc.", "The rest stayed.")
+        assertSplit("We left at 5 p.m. \"Late,\" he said.", "We left at 5 p.m.", "\"Late,\" he said.")
+    }
+
+    @Test
+    fun `splits on an ellipsis only before a capital`() {
+        assertSplit("Wait... what happened?", "Wait... what happened?")
+        assertSplit("Wait… what happened?", "Wait… what happened?")
+        assertSplit("He vanished... The room fell silent.", "He vanished...", "The room fell silent.")
+    }
+
+    @Test
+    fun `drops decorative dividers without joining the text around them`() {
+        for (divider in listOf("***", "---", "* * *", "~~~", "———")) {
+            assertSplit("He left\n$divider\nShe came.", "He left", "She came.")
+        }
+    }
+
+    @Test
+    fun `keeps numbers, currency and versions intact`() = assertSplit(
+        "It costs $19.99 for v2.1 today. Pi is 3.14.",
+        "It costs $19.99 for v2.1 today.", "Pi is 3.14.",
+    )
+
+    @Test
     fun `honours custom abbreviations`() {
         val custom = SentenceSplitter(listOf("Zorb."))
         assertEquals(listOf("Ask Zorb. Kell today."), custom.split("Ask Zorb. Kell today."))

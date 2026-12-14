@@ -14,6 +14,7 @@ import com.storystream.v2.data.tts.KokoroClient
 import com.storystream.v2.data.tts.KokoroHttpClient
 import com.storystream.v2.data.web.BrowserHistoryRepository
 import com.storystream.v2.data.web.SiteProfileRepository
+import com.storystream.v2.domain.cleaning.TextCleaningPipeline
 import com.storystream.v2.domain.importer.BookFileImporter
 import com.storystream.v2.domain.importer.EpubImporter
 import com.storystream.v2.domain.importer.PdfImporter
@@ -44,6 +45,7 @@ class AppContainer(context: Context) {
     val kokoroClient: KokoroClient = KokoroHttpClient(okHttpClient, json)
     val serverStatusMonitor = ServerStatusMonitor(settingsRepository, kokoroClient, applicationScope)
     val sentenceSplitter = SentenceSplitter()
+    val textCleaningPipeline = TextCleaningPipeline()
     val playbackAdapter = ExoPlayerPlaybackAdapter(appContext)
     val streamingTtsEngine = StreamingTtsEngine(
         kokoroClient = kokoroClient,
@@ -59,7 +61,14 @@ class AppContainer(context: Context) {
     val bookAudioStorage by lazy {
         BookAudioStorage(appContext.filesDir.resolve(BookAudioStorage.DIRECTORY_NAME))
     }
-    val bookRepository by lazy { BookRepository(database, bookAudioStorage, sentenceSplitter) }
+    val bookRepository by lazy {
+        BookRepository(
+            database = database,
+            audioStorage = bookAudioStorage,
+            sentenceSplitter = sentenceSplitter,
+            textCleaningPipeline = textCleaningPipeline,
+        )
+    }
     val foregroundController by lazy { AndroidGenerationForegroundController(appContext) }
     val offlineGenerationManager by lazy {
         OfflineGenerationManager(

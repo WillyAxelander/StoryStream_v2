@@ -34,6 +34,9 @@ interface BookDao {
     @Insert
     suspend fun insertBook(book: BookEntity)
 
+    @Query("UPDATE books SET updatedAt = :updatedAt WHERE id = :bookId")
+    suspend fun touch(bookId: String, updatedAt: Long)
+
     @Query("UPDATE books SET title = :title, updatedAt = :updatedAt WHERE id = :bookId")
     suspend fun updateTitle(bookId: String, title: String, updatedAt: Long)
 

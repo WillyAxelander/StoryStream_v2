@@ -10,6 +10,8 @@ import com.storystream.v2.data.db.SourceType
 import com.storystream.v2.data.db.StoryStreamDatabase
 import com.storystream.v2.data.generation.GenerationBookStore
 import com.storystream.v2.data.storage.BookAudioStorage
+import com.storystream.v2.domain.cleaning.CleaningConfig
+import com.storystream.v2.domain.cleaning.TextCleaningPipeline
 import com.storystream.v2.domain.importer.ImportedBook
 import com.storystream.v2.domain.text.SentenceSplitter
 import com.storystream.v2.player.BookPlaybackStore
@@ -23,6 +25,8 @@ import kotlinx.coroutines.withContext
 
 enum class LibrarySortOrder { LAST_UPDATED, ALPHABETICAL }
 
+data class CleanBookResult(val updatedChapters: Int, val skippedManualChapters: Int)
+
 /**
  * The library of books. Where a change touches both the database and the disk, the database goes
  * first: a failure in between leaves unused files behind rather than rows pointing at missing audio.
@@ -32,6 +36,7 @@ class BookRepository(
     private val audioStorage: BookAudioStorage,
     private val sentenceSplitter: SentenceSplitter,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val textCleaningPipeline: TextCleaningPipeline = TextCleaningPipeline(),
 ) : GenerationBookStore, BookPlaybackStore {
     private val bookDao = database.bookDao()
     private val chapterDao = database.chapterDao()
@@ -222,6 +227,83 @@ class BookRepository(
     }
 
     /**
+     * Cleans every chapter from its raw text, leaving hand-edited ones alone unless
+     * [overwriteManualEdits] is set. Audio of chapters whose sentences change is removed.
+     */
+    suspend fun applyCleaningToBook(
+        bookId: String,
+        config: CleaningConfig,
+        overwriteManualEdits: Boolean = false,
+    ): CleanBookResult = withContext(ioDispatcher) {
+        val staleAudio = mutableListOf<String>()
+        val result = database.withTransaction {
+            val chapters = chapterDao.getChaptersForBook(bookId)
+            val targets = chapters.filter { overwriteManualEdits || !it.isManuallyEdited }
+            val now = now()
+            for (chapter in targets) {
+                val cleaned = textCleaningPipeline.clean(chapter.rawText, config)
+                if (replaceText(chapter, cleaned, isManuallyEdited = false, now)) staleAudio += chapter.id
+            }
+            if (targets.isNotEmpty()) bookDao.touch(bookId, now)
+            CleanBookResult(targets.size, chapters.size - targets.size)
+        }
+        staleAudio.forEach { audioStorage.deleteChapterAudio(bookId, it) }
+        result
+    }
+
+    /** Audio of the chapter is removed if its sentences change. */
+    suspend fun saveManualChapterEdit(bookId: String, chapterId: String, editedText: String) =
+        updateSingleChapterText(bookId, chapterId, editedText, isManuallyEdited = true)
+
+    /** Audio of the chapter is removed if its sentences change. */
+    suspend fun resetChapterToRaw(bookId: String, chapterId: String) =
+        updateSingleChapterText(bookId, chapterId, cleanedText = null, isManuallyEdited = false)
+
+    /**
+     * Deletes the chapters with nothing to read and closes the gaps in the order. A bookmark on one
+     * moves to the start of the next remaining chapter, or of the last one; a previous bookmark on
+     * one is dropped. Returns how many were deleted.
+     */
+    suspend fun removeEmptyChapters(bookId: String): Int = withContext(ioDispatcher) {
+        val removed = database.withTransaction {
+            val chapters = chapterDao.getChaptersForBook(bookId)
+            val (empty, remaining) = chapters.partition {
+                sentenceSplitter.split(it.cleanedText ?: it.rawText).isEmpty()
+            }
+            val removedIds = empty.map { it.id }
+            if (removedIds.isEmpty()) return@withTransaction removedIds
+
+            removedIds.forEach { chapterDao.deleteChapter(it) }
+            remaining.forEachIndexed { index, chapter ->
+                if (chapter.orderIndex != index) chapterDao.updateOrderIndex(chapter.id, index)
+            }
+
+            val book = bookDao.getBook(bookId) ?: return@withTransaction removedIds
+            val now = now()
+            val currentRemoved = book.bookmarkChapterId in removedIds
+            val previousRemoved = book.previousBookmarkChapterId in removedIds
+            if (currentRemoved || previousRemoved) {
+                val oldPosition = chapters.indexOfFirst { it.id == book.bookmarkChapterId }
+                val successor = chapters.drop(oldPosition + 1).firstOrNull { it.id !in removedIds }
+                    ?: remaining.lastOrNull()
+                bookDao.updateBookmark(
+                    bookId = bookId,
+                    chapterId = if (currentRemoved) successor?.id else book.bookmarkChapterId,
+                    sentenceIndex = if (currentRemoved) 0 else book.bookmarkSentenceIndex,
+                    prevChapterId = book.previousBookmarkChapterId.takeUnless { previousRemoved },
+                    prevSentenceIndex = if (previousRemoved) 0 else book.previousBookmarkSentenceIndex,
+                    updatedAt = now,
+                )
+            } else {
+                bookDao.touch(bookId, now)
+            }
+            removedIds
+        }
+        removed.forEach { audioStorage.deleteChapterAudio(bookId, it) }
+        removed.size
+    }
+
+    /**
      * Saves the reading position. A jump (another chapter, or more than [JUMP_THRESHOLD_SENTENCES]
      * sentences away) keeps the old position as the previous bookmark. [isContinuation] marks
      * ordinary progress into the next chapter, which is not a jump.
@@ -270,6 +352,40 @@ class BookRepository(
     /** Null goes back to the default speed. */
     override suspend fun setBookPlaybackSpeed(bookId: String, speed: Float?) {
         bookDao.updatePlaybackSpeed(bookId, speed, now())
+    }
+
+    private suspend fun updateSingleChapterText(
+        bookId: String,
+        chapterId: String,
+        cleanedText: String?,
+        isManuallyEdited: Boolean,
+    ): Unit = withContext(ioDispatcher) {
+        val audioIsStale = database.withTransaction {
+            val chapter = chapterDao.getChapter(chapterId)?.takeIf { it.bookId == bookId }
+                ?: return@withTransaction false
+            val now = now()
+            bookDao.touch(bookId, now)
+            replaceText(chapter, cleanedText, isManuallyEdited, now)
+        }
+        if (audioIsStale) audioStorage.deleteChapterAudio(bookId, chapterId)
+    }
+
+    /**
+     * Writes a chapter's new text; call inside a transaction. Audio is stored by sentence number, so
+     * if the sentences change, its metadata is reset and true is returned: delete the files too.
+     */
+    private suspend fun replaceText(
+        chapter: ChapterEntity,
+        cleanedText: String?,
+        isManuallyEdited: Boolean,
+        now: Long,
+    ): Boolean {
+        val oldSentences = sentenceSplitter.split(chapter.cleanedText ?: chapter.rawText)
+        val newSentences = sentenceSplitter.split(cleanedText ?: chapter.rawText)
+        chapterDao.updateChapterText(chapter.id, cleanedText, newSentences.size, isManuallyEdited, now)
+        if (oldSentences == newSentences) return false
+        chapterDao.updateAudioState(chapter.id, ChapterAudioStatus.NONE, 0, 0L, now)
+        return true
     }
 
     private fun newChapter(bookId: String, orderIndex: Int, title: String, rawText: String, now: Long) =

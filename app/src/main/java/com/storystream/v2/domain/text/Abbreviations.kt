@@ -2,6 +2,12 @@ package com.storystream.v2.domain.text
 
 /** Words whose trailing period does not end a sentence. Ported from v1; matching ignores case. */
 object Abbreviations {
+    /**
+     * Abbreviations that often close a sentence: unlike a title, they do end one when a capitalized
+     * word follows. "U.S" is left out because "U.S. Army" and the like are far more common.
+     */
+    val mayEndSentence: List<String> = listOf("etc", "U.S.A", "U.K", "Inc", "Ltd", "a.m", "p.m")
+
     val known: List<String> = listOf(
         // Titles
         "Mr", "Mrs", "Ms", "Dr", "Prof", "Rev", "Sr", "Jr", "St",

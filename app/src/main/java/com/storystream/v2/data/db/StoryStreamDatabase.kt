@@ -45,9 +45,15 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE chapters ADD COLUMN isManuallyEdited INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
     entities = [BookEntity::class, ChapterEntity::class, SiteProfileEntity::class, BrowserEntryEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 @TypeConverters(RoomTypeConverters::class)
@@ -65,7 +71,7 @@ abstract class StoryStreamDatabase : RoomDatabase() {
 
         fun build(context: Context): StoryStreamDatabase =
             Room.databaseBuilder(context.applicationContext, StoryStreamDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

@@ -51,6 +51,8 @@ data class ChapterEntity(
     val audioSentenceCount: Int = 0,
     val audioSizeBytes: Long = 0L,
     val updatedAt: Long,
+    /** The cleaned text was typed by hand, so batch cleaning leaves it alone. */
+    val isManuallyEdited: Boolean = false,
 )
 
 /** How to read one website: where its text is and, optionally, where its next-chapter link is. */
@@ -104,4 +106,5 @@ data class ChapterSummary(
     val audioSentenceCount: Int,
     val audioSizeBytes: Long,
     val updatedAt: Long,
+    val isManuallyEdited: Boolean = false,
 )

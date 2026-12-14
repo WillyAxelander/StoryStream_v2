@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 /** Deliberately leaves out rawText and cleanedText. */
 private const val SELECT_SUMMARIES = """
     SELECT id, bookId, orderIndex, title, audioStatus, sentenceCount, audioSentenceCount,
-        audioSizeBytes, updatedAt
+        audioSizeBytes, updatedAt, isManuallyEdited
     FROM chapters WHERE bookId = :bookId ORDER BY orderIndex ASC
 """
 
@@ -26,6 +26,25 @@ interface ChapterDao {
 
     @Query("SELECT * FROM chapters WHERE bookId = :bookId AND orderIndex = :orderIndex LIMIT 1")
     suspend fun getChapterByOrder(bookId: String, orderIndex: Int): ChapterEntity?
+
+    /** Loads every chapter's text, so only for work on a whole book. */
+    @Query("SELECT * FROM chapters WHERE bookId = :bookId ORDER BY orderIndex ASC")
+    suspend fun getChaptersForBook(bookId: String): List<ChapterEntity>
+
+    @Query(
+        """
+        UPDATE chapters SET cleanedText = :cleanedText, sentenceCount = :sentenceCount,
+            isManuallyEdited = :isManuallyEdited, updatedAt = :updatedAt
+        WHERE id = :chapterId
+        """,
+    )
+    suspend fun updateChapterText(
+        chapterId: String,
+        cleanedText: String?,
+        sentenceCount: Int,
+        isManuallyEdited: Boolean,
+        updatedAt: Long,
+    )
 
     @Insert
     suspend fun insertChapters(chapters: List<ChapterEntity>)

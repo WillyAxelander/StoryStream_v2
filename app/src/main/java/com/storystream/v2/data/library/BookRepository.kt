@@ -1,0 +1,214 @@
+package com.storystream.v2.data.library
+
+import androidx.room.withTransaction
+import com.storystream.v2.data.db.BookEntity
+import com.storystream.v2.data.db.BookSummary
+import com.storystream.v2.data.db.ChapterAudioStatus
+import com.storystream.v2.data.db.ChapterEntity
+import com.storystream.v2.data.db.ChapterSummary
+import com.storystream.v2.data.db.StoryStreamDatabase
+import com.storystream.v2.data.storage.BookAudioStorage
+import com.storystream.v2.domain.importer.ImportedBook
+import com.storystream.v2.domain.text.SentenceSplitter
+import java.util.UUID
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+
+enum class LibrarySortOrder { LAST_UPDATED, ALPHABETICAL }
+
+/**
+ * The library of books. Where a change touches both the database and the disk, the database goes
+ * first: a failure in between leaves unused files behind rather than rows pointing at missing audio.
+ */
+class BookRepository(
+    private val database: StoryStreamDatabase,
+    private val audioStorage: BookAudioStorage,
+    private val sentenceSplitter: SentenceSplitter,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val bookDao = database.bookDao()
+    private val chapterDao = database.chapterDao()
+
+    fun observeBooks(includeArchived: Boolean, sortOrder: LibrarySortOrder): Flow<List<BookSummary>> =
+        when (sortOrder) {
+            LibrarySortOrder.LAST_UPDATED -> bookDao.observeBookSummariesByUpdated(includeArchived)
+            LibrarySortOrder.ALPHABETICAL -> bookDao.observeBookSummariesAlphabetical(includeArchived)
+        }
+
+    fun observeTotalLibraryAudioBytes(): Flow<Long> = bookDao.observeTotalAudioBytes()
+
+    fun observeBook(bookId: String): Flow<BookEntity?> = bookDao.observeBook(bookId)
+
+    fun observeChapters(bookId: String): Flow<List<ChapterSummary>> = chapterDao.observeChapterSummaries(bookId)
+
+    suspend fun getChapter(chapterId: String): ChapterEntity? = chapterDao.getChapter(chapterId)
+
+    suspend fun getChapterByOrder(bookId: String, orderIndex: Int): ChapterEntity? =
+        chapterDao.getChapterByOrder(bookId, orderIndex)
+
+    /** Returns the new book's ID. */
+    suspend fun importBook(imported: ImportedBook): String = withContext(ioDispatcher) {
+        val now = now()
+        val book = BookEntity(
+            id = newId(),
+            title = imported.title,
+            sourceType = imported.sourceType,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val chapters = imported.chapters.mapIndexed { index, chapter ->
+            ChapterEntity(
+                id = newId(),
+                bookId = book.id,
+                orderIndex = index,
+                title = chapter.title,
+                rawText = chapter.rawText,
+                sentenceCount = sentenceSplitter.split(chapter.rawText).size,
+                updatedAt = now,
+            )
+        }
+        database.withTransaction {
+            bookDao.insertBook(book)
+            chapterDao.insertChapters(chapters)
+        }
+        book.id
+    }
+
+    /** A blank title is ignored. */
+    suspend fun renameBook(bookId: String, newTitle: String) {
+        val title = newTitle.trim()
+        if (title.isNotEmpty()) bookDao.updateTitle(bookId, title, now())
+    }
+
+    /** Permanently removes the audio and chapter text, keeping the book as a "finished" record. */
+    suspend fun archiveBook(bookId: String): Unit = withContext(ioDispatcher) {
+        database.withTransaction {
+            val now = now()
+            chapterDao.deleteChaptersForBook(bookId)
+            bookDao.updateBookmark(bookId, null, 0, null, 0, now)
+            bookDao.updateArchived(bookId, true, now)
+        }
+        audioStorage.deleteBookAudio(bookId)
+    }
+
+    suspend fun deleteBook(bookId: String): Unit = withContext(ioDispatcher) {
+        bookDao.deleteBook(bookId)
+        audioStorage.deleteBookAudio(bookId)
+    }
+
+    /** Keeps the chapter's text. */
+    suspend fun deleteChapterAudio(bookId: String, chapterId: String): Unit = withContext(ioDispatcher) {
+        chapterDao.updateAudioState(chapterId, ChapterAudioStatus.NONE, 0, 0L, now())
+        audioStorage.deleteChapterAudio(bookId, chapterId)
+    }
+
+    /** Clears the audio of the chapters before the bookmarked one. Returns how many were cleared. */
+    suspend fun clearFinishedChaptersAudio(bookId: String): Int = withContext(ioDispatcher) {
+        val bookmarkId = bookDao.getBook(bookId)?.bookmarkChapterId ?: return@withContext 0
+        val chapters = chapterDao.getChapterSummaries(bookId)
+        val bookmarkOrder = chapters.firstOrNull { it.id == bookmarkId }?.orderIndex ?: return@withContext 0
+        val finished = chapters
+            .filter { it.orderIndex < bookmarkOrder }
+            .filter { it.audioSizeBytes > 0 || it.audioStatus != ChapterAudioStatus.NONE }
+            .map { it.id }
+        database.withTransaction {
+            val now = now()
+            finished.chunked(MAX_QUERY_VARIABLES).forEach { chapterDao.resetAudioMetadata(it, now) }
+        }
+        finished.forEach { audioStorage.deleteChapterAudio(bookId, it) }
+        finished.size
+    }
+
+    /**
+     * Deletes a chapter and closes the gap in the order. A bookmark on it moves to the start of the
+     * chapter that takes its place, or of the new last chapter.
+     */
+    suspend fun deleteChapter(bookId: String, chapterId: String): Unit = withContext(ioDispatcher) {
+        database.withTransaction {
+            val chapters = chapterDao.getChapterSummaries(bookId)
+            val deletedPosition = chapters.indexOfFirst { it.id == chapterId }
+            if (deletedPosition < 0) return@withTransaction
+
+            chapterDao.deleteChapter(chapterId)
+            val remaining = chapters.filterNot { it.id == chapterId }
+            remaining.forEachIndexed { index, chapter ->
+                if (chapter.orderIndex != index) chapterDao.updateOrderIndex(chapter.id, index)
+            }
+
+            val book = bookDao.getBook(bookId) ?: return@withTransaction
+            val currentDeleted = book.bookmarkChapterId == chapterId
+            val previousDeleted = book.previousBookmarkChapterId == chapterId
+            if (currentDeleted || previousDeleted) {
+                val successor = remaining.getOrNull(deletedPosition) ?: remaining.lastOrNull()
+                bookDao.updateBookmark(
+                    bookId = bookId,
+                    chapterId = if (currentDeleted) successor?.id else book.bookmarkChapterId,
+                    sentenceIndex = if (currentDeleted) 0 else book.bookmarkSentenceIndex,
+                    prevChapterId = book.previousBookmarkChapterId.takeUnless { previousDeleted },
+                    prevSentenceIndex = if (previousDeleted) 0 else book.previousBookmarkSentenceIndex,
+                    updatedAt = now(),
+                )
+            }
+        }
+        audioStorage.deleteChapterAudio(bookId, chapterId)
+    }
+
+    /**
+     * Saves the reading position. A jump (another chapter, or more than [JUMP_THRESHOLD_SENTENCES]
+     * sentences away) keeps the old position as the previous bookmark.
+     */
+    suspend fun saveProtectedBookmark(bookId: String, chapterId: String, sentenceIndex: Int): Unit =
+        database.withTransaction {
+            val book = bookDao.getBook(bookId) ?: return@withTransaction
+            val isJump = book.bookmarkChapterId != null &&
+                (book.bookmarkChapterId != chapterId ||
+                    abs(sentenceIndex - book.bookmarkSentenceIndex) > JUMP_THRESHOLD_SENTENCES)
+            bookDao.updateBookmark(
+                bookId = bookId,
+                chapterId = chapterId,
+                sentenceIndex = sentenceIndex,
+                prevChapterId = if (isJump) book.bookmarkChapterId else book.previousBookmarkChapterId,
+                prevSentenceIndex = if (isJump) book.bookmarkSentenceIndex else book.previousBookmarkSentenceIndex,
+                updatedAt = now(),
+            )
+        }
+
+    /**
+     * Swaps the bookmark with the previous one, so a restore can itself be undone.
+     * Returns false if there is no previous bookmark to go back to.
+     */
+    suspend fun restorePreviousBookmark(bookId: String): Boolean =
+        database.withTransaction {
+            val book = bookDao.getBook(bookId) ?: return@withTransaction false
+            val previousId = book.previousBookmarkChapterId ?: return@withTransaction false
+            if (chapterDao.getChapter(previousId) == null) return@withTransaction false
+            bookDao.updateBookmark(
+                bookId = bookId,
+                chapterId = previousId,
+                sentenceIndex = book.previousBookmarkSentenceIndex,
+                prevChapterId = book.bookmarkChapterId,
+                prevSentenceIndex = book.bookmarkSentenceIndex,
+                updatedAt = now(),
+            )
+            true
+        }
+
+    /** Null goes back to the default speed. */
+    suspend fun setBookPlaybackSpeed(bookId: String, speed: Float?) {
+        bookDao.updatePlaybackSpeed(bookId, speed, now())
+    }
+
+    private fun now(): Long = System.currentTimeMillis()
+
+    private fun newId(): String = UUID.randomUUID().toString()
+
+    private companion object {
+        const val JUMP_THRESHOLD_SENTENCES = 3
+
+        /** Older SQLite versions accept at most 999 variables in one statement. */
+        const val MAX_QUERY_VARIABLES = 900
+    }
+}

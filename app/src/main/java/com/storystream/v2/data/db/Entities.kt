@@ -1,0 +1,81 @@
+package com.storystream.v2.data.db
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+enum class SourceType { EPUB, PDF, TXT, WEB }
+
+enum class ChapterAudioStatus { NONE, QUEUED, GENERATING, READY, ERROR }
+
+@Entity(tableName = "books")
+data class BookEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val sourceType: SourceType,
+    val isArchived: Boolean = false,
+    val bookmarkChapterId: String? = null,
+    val bookmarkSentenceIndex: Int = 0,
+    val previousBookmarkChapterId: String? = null,
+    val previousBookmarkSentenceIndex: Int = 0,
+    val playbackSpeed: Float? = null,
+    val siteProfileId: String? = null,
+    val lastSourceUrl: String? = null,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+/** [id] is a UUID that also names the chapter's audio directory, so it never changes. */
+@Entity(
+    tableName = "chapters",
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("bookId"), Index("bookId", "orderIndex")],
+)
+data class ChapterEntity(
+    @PrimaryKey val id: String,
+    val bookId: String,
+    val orderIndex: Int,
+    val title: String,
+    val rawText: String,
+    val cleanedText: String? = null,
+    val audioStatus: ChapterAudioStatus = ChapterAudioStatus.NONE,
+    val sentenceCount: Int = 0,
+    val audioSentenceCount: Int = 0,
+    val audioSizeBytes: Long = 0L,
+    val updatedAt: Long,
+)
+
+/** A book as listed on the home screen. Carries no chapter text. */
+data class BookSummary(
+    val id: String,
+    val title: String,
+    val sourceType: SourceType,
+    val isArchived: Boolean,
+    val bookmarkChapterId: String?,
+    val bookmarkSentenceIndex: Int,
+    val totalChapters: Int,
+    val readyChapters: Int,
+    val totalAudioBytes: Long,
+    val updatedAt: Long,
+)
+
+/** A chapter without its text. */
+data class ChapterSummary(
+    val id: String,
+    val bookId: String,
+    val orderIndex: Int,
+    val title: String,
+    val audioStatus: ChapterAudioStatus,
+    val sentenceCount: Int,
+    val audioSentenceCount: Int,
+    val audioSizeBytes: Long,
+    val updatedAt: Long,
+)

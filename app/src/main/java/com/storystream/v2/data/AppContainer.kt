@@ -2,11 +2,18 @@ package com.storystream.v2.data
 
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
+import com.storystream.v2.data.db.StoryStreamDatabase
+import com.storystream.v2.data.library.BookRepository
 import com.storystream.v2.data.settings.DataStoreSettingsRepository
 import com.storystream.v2.data.settings.SettingsRepository
+import com.storystream.v2.data.storage.BookAudioStorage
 import com.storystream.v2.data.storage.LiveCacheManager
 import com.storystream.v2.data.tts.KokoroClient
 import com.storystream.v2.data.tts.KokoroHttpClient
+import com.storystream.v2.domain.importer.BookFileImporter
+import com.storystream.v2.domain.importer.EpubImporter
+import com.storystream.v2.domain.importer.PdfImporter
+import com.storystream.v2.domain.importer.TxtImporter
 import com.storystream.v2.domain.text.SentenceSplitter
 import com.storystream.v2.player.ExoPlayerPlaybackAdapter
 import com.storystream.v2.player.StreamingTtsEngine
@@ -40,4 +47,19 @@ class AppContainer(context: Context) {
         // The engine is confined to the main thread, where the UI calls it.
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     )
+
+    val database by lazy { StoryStreamDatabase.build(appContext) }
+    val bookAudioStorage by lazy {
+        BookAudioStorage(appContext.filesDir.resolve(BookAudioStorage.DIRECTORY_NAME))
+    }
+    val bookRepository by lazy { BookRepository(database, bookAudioStorage, sentenceSplitter) }
+    val bookFileImporter by lazy {
+        BookFileImporter(
+            context = appContext,
+            bookRepository = bookRepository,
+            txtImporter = TxtImporter(),
+            epubImporter = EpubImporter(),
+            pdfImporter = PdfImporter(appContext),
+        )
+    }
 }

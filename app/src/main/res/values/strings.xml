@@ -158,7 +158,7 @@
     <string name="player_position_buffered">Sentence %1$d of %2$d · Buffered %3$d/%2$d</string>
     <string name="player_idle_title">Nothing is playing</string>
     <string name="player_idle_body">Start something from the Live tab and it will show up here.</string>
-    <string name="player_jump_hint">Double-tap any sentence to jump</string>
+    <string name="player_jump_hint">Tap any sentence to jump</string>
     <string name="player_jump_action">Jump to this sentence</string>
     <string name="player_return_to_current">Return to current</string>
     <string name="player_undo_jump">Undo jump (sentence %1$d)</string>

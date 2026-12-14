@@ -477,8 +477,8 @@ private fun BookSentence(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp)
-            // Only a double tap jumps, so that a stray touch while scrolling does nothing.
-            .pointerInput(index) { detectTapGestures(onDoubleTap = { jump() }) }
+            // Single tap jumps immediately; the floating Undo jump pill protects against stray taps.
+            .pointerInput(index) { detectTapGestures(onTap = { jump() }) }
             .semantics(mergeDescendants = true) {
                 stateDescription = bufferStatus
                 customActions = listOf(

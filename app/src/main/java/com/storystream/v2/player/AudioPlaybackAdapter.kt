@@ -52,4 +52,10 @@ interface AudioPlaybackAdapter {
     fun setPlaybackParameters(speed: Float, effectivePitch: Float)
 
     fun release()
+
+    /** How far into the playing sentence's audio the player is. */
+    fun currentPositionMs(): Long = 0L
+
+    /** The length of the playing sentence's audio; 0 while unknown. */
+    fun currentDurationMs(): Long = 0L
 }

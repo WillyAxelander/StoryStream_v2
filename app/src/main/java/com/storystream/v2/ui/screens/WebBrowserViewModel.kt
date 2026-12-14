@@ -1,6 +1,7 @@
 package com.storystream.v2.ui.screens
 
 import android.os.Bundle
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,12 +16,14 @@ import com.storystream.v2.StoryStreamApplication
 import com.storystream.v2.data.db.BookSummary
 import com.storystream.v2.data.db.BrowserEntryEntity
 import com.storystream.v2.data.db.SiteProfileEntity
+import com.storystream.v2.data.db.WebBookMatchCandidate
 import com.storystream.v2.data.library.BookRepository
 import com.storystream.v2.data.web.BrowserHistoryRepository
 import com.storystream.v2.data.web.SiteProfileRepository
 import com.storystream.v2.data.web.UrlHostHelper
 import com.storystream.v2.domain.web.PickedElementInfo
 import com.storystream.v2.domain.web.PickerMode
+import com.storystream.v2.domain.web.WebBookUrlMatcher
 import com.storystream.v2.domain.web.WebBridgeParser
 import com.storystream.v2.domain.web.WebExtractionResult
 import com.storystream.v2.domain.web.WebScriptLoader
@@ -118,6 +121,30 @@ class WebBrowserViewModel(
     var statusMessage by mutableStateOf<String?>(null)
         private set
 
+    private var webBookCandidates by mutableStateOf(emptyList<WebBookMatchCandidate>())
+
+    /** Pages whose "new chapter" banner the user closed. */
+    private var dismissedMatchUrls by mutableStateOf(emptySet<String>())
+
+    /** The web book the current page looks like a new chapter of. */
+    val matchedWebBook: WebBookMatchCandidate? by derivedStateOf {
+        if (currentUrl in dismissedMatchUrls) {
+            null
+        } else {
+            WebBookUrlMatcher.findMatchingBook(currentUrl, webBookCandidates)
+        }
+    }
+
+    /** The page being appended with one tap, to ignore a second tap. */
+    var appendingUrl by mutableStateOf<String?>(null)
+        private set
+
+    init {
+        viewModelScope.launch {
+            bookRepository.observeWebBookMatchCandidates().collect { webBookCandidates = it }
+        }
+    }
+
     fun selectTab(mode: LiveTabMode) {
         activeTab = mode
     }
@@ -149,6 +176,7 @@ class WebBrowserViewModel(
         pickedNextLinkSelector = null
         lastExtraction = null
         browserSessionId = null
+        appendingUrl = null
         refreshPageMetadata(url)
     }
 
@@ -364,6 +392,41 @@ class WebBrowserViewModel(
             }.onFailure { error ->
                 statusMessage = error.message ?: "Could not append chapter"
             }
+        }
+    }
+
+    fun dismissMatchedWebBook() {
+        dismissedMatchUrls = dismissedMatchUrls + currentUrl
+    }
+
+    fun onAutoAppendStarted(pageUrl: String) {
+        appendingUrl = pageUrl
+    }
+
+    /** Appends what was extracted from [pageUrl] to [book], unless the browser has moved on. */
+    fun onAutoAppendResult(rawJson: String?, book: WebBookMatchCandidate, pageUrl: String) {
+        if (currentUrl != pageUrl) return
+        webBridgeParser.parseExtraction(rawJson, pageUrl).onSuccess { result ->
+            lastExtraction = result
+            viewModelScope.launch {
+                runCatching {
+                    bookRepository.appendChapterToBook(
+                        bookId = book.id,
+                        chapterTitle = result.title.ifBlank { pageTitle },
+                        rawText = result.text,
+                        sourceUrl = pageUrl,
+                    )
+                }.onSuccess {
+                    // The book's saved page is now this one, which takes the banner away.
+                    statusMessage = "Added chapter to ${book.title}"
+                }.onFailure { error ->
+                    statusMessage = error.message ?: "Could not append chapter"
+                    appendingUrl = null
+                }
+            }
+        }.onFailure { error ->
+            statusMessage = error.message ?: "Could not extract readable text from this page"
+            appendingUrl = null
         }
     }
 

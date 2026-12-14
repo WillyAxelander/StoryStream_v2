@@ -1,5 +1,6 @@
 package com.storystream.v2.ui.screens
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +17,9 @@ import com.storystream.v2.data.db.ChapterSummary
 import com.storystream.v2.data.generation.GenerationProgress
 import com.storystream.v2.data.generation.OfflineGenerationManager
 import com.storystream.v2.data.library.BookRepository
+import com.storystream.v2.data.storage.LiveCacheManager
+import com.storystream.v2.data.tts.AudioFormat
+import com.storystream.v2.domain.export.AudioExportManager
 import com.storystream.v2.domain.importer.ImportedChapter
 import com.storystream.v2.domain.splitter.RegexChapterSplitter
 import com.storystream.v2.domain.splitter.SplitChapterPreview
@@ -35,9 +39,38 @@ class BookDetailViewModel(
     private val coordinator: BookPlaybackCoordinator,
     private val generationManager: OfflineGenerationManager,
     val chapterSplitter: RegexChapterSplitter,
+    private val exportManager: AudioExportManager,
 ) : ViewModel() {
     var splitTarget by mutableStateOf<SplitTarget?>(null)
         private set
+
+    var isExporting by mutableStateOf(false)
+        private set
+
+    fun suggestedExportName(title: String): String = exportManager.suggestedFileName(title)
+
+    /** A null [chapterId] exports the whole book. */
+    fun exportAudio(chapterId: String?, destination: Uri) {
+        if (isExporting) return
+        isExporting = true
+        viewModelScope.launch {
+            val result = if (chapterId == null) {
+                exportManager.exportBook(bookId, destination)
+            } else {
+                exportManager.exportChapter(bookId, chapterId, destination)
+            }
+            isExporting = false
+            snackbarMessage = result.fold(
+                onSuccess = { summary ->
+                    val size = LiveCacheManager.formatBytes(summary.bytesWritten)
+                    // The file was offered as .mp3 before the format of the audio was known.
+                    val note = if (summary.format == AudioFormat.MP3) "" else " (${summary.format.name} audio)"
+                    "Exported $size$note"
+                },
+                onFailure = { it.message ?: "Could not export the audio" },
+            )
+        }
+    }
 
     val book: StateFlow<BookEntity?> = bookRepository.observeBook(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -182,6 +215,7 @@ class BookDetailViewModel(
                     container.bookPlaybackCoordinator,
                     container.offlineGenerationManager,
                     RegexChapterSplitter(container.sentenceSplitter),
+                    container.audioExportManager,
                 )
             }
         }

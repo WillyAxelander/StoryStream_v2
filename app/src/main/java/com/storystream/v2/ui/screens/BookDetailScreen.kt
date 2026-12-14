@@ -1,5 +1,7 @@
 package com.storystream.v2.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +87,17 @@ fun BookDetailScreen(
 
     var dialog by rememberSaveable { mutableStateOf<DetailDialog?>(null) }
     var chapterToDelete by rememberSaveable { mutableStateOf<String?>(null) }
+    // Null while the whole book is being exported.
+    var chapterToExport by rememberSaveable { mutableStateOf<String?>(null) }
+    val exportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/mpeg"),
+    ) { destination ->
+        if (destination != null) viewModel.exportAudio(chapterToExport, destination)
+    }
+    val pickExportFile = { chapterId: String?, title: String ->
+        chapterToExport = chapterId
+        exportPicker.launch(viewModel.suggestedExportName(title))
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val message = viewModel.snackbarMessage
@@ -119,6 +132,9 @@ fun BookDetailScreen(
                                 .takeIf { book?.previousBookmarkChapterId != null },
                             onClearFinished = viewModel::clearFinishedChaptersAudio,
                             onRemoveEmpty = viewModel::removeEmptyChapters,
+                            onExport = { pickExportFile(null, book?.title.orEmpty()) },
+                            canExport = !viewModel.isExporting &&
+                                chapters.any { it.audioStatus == ChapterAudioStatus.READY },
                             onArchive = { dialog = DetailDialog.ARCHIVE },
                             onDelete = { dialog = DetailDialog.DELETE_BOOK },
                         )
@@ -155,6 +171,9 @@ fun BookDetailScreen(
                     GenerationErrorBanner(error, onDismiss = viewModel::dismissGenerationError)
                 }
             }
+            if (viewModel.isExporting) {
+                item(key = "export") { ExportProgressCard() }
+            }
             if (generation.isRunning && generation.bookId == bookId) {
                 item(key = "generation") {
                     GenerationProgressCard(generation, onStop = viewModel::requestStopGeneration)
@@ -169,6 +188,8 @@ fun BookDetailScreen(
                     onGenerate = { viewModel.generateChapter(chapter.id) },
                     onDeleteAudio = { viewModel.deleteChapterAudio(chapter.id) },
                     onSplit = { viewModel.openSplit(chapter.id) },
+                    onExport = { pickExportFile(chapter.id, "${current.title} - ${chapter.title}") },
+                    canExport = !viewModel.isExporting && chapter.audioStatus == ChapterAudioStatus.READY,
                     onDelete = {
                         chapterToDelete = chapter.id
                         dialog = DetailDialog.DELETE_CHAPTER
@@ -228,6 +249,8 @@ private fun BookDetailMenu(
     onRestoreBookmark: (() -> Unit)?,
     onClearFinished: () -> Unit,
     onRemoveEmpty: () -> Unit,
+    onExport: () -> Unit,
+    canExport: Boolean,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -237,6 +260,7 @@ private fun BookDetailMenu(
         onRestoreBookmark?.let { R.string.book_restore_bookmark to it },
         R.string.book_clear_finished_audio to onClearFinished,
         R.string.book_remove_empty_chapters to onRemoveEmpty,
+        R.string.book_export_audio to onExport,
         R.string.action_archive to onArchive,
         R.string.action_delete to onDelete,
     )
@@ -248,6 +272,7 @@ private fun BookDetailMenu(
             items.forEach { (label, action) ->
                 DropdownMenuItem(
                     text = { Text(stringResource(label)) },
+                    enabled = label != R.string.book_export_audio || canExport,
                     onClick = {
                         expanded = false
                         action()
@@ -349,6 +374,24 @@ private fun BookHeaderCard(
 }
 
 @Composable
+private fun ExportProgressCard() {
+    Card(
+        modifier = Modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(stringResource(R.string.book_exporting), style = MaterialTheme.typography.titleSmall)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
 private fun GenerationProgressCard(progress: GenerationProgress, onStop: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Card(
@@ -444,6 +487,8 @@ private fun ChapterRow(
     onGenerate: () -> Unit,
     onDeleteAudio: () -> Unit,
     onSplit: () -> Unit,
+    onExport: () -> Unit,
+    canExport: Boolean,
     onDelete: () -> Unit,
 ) {
     Surface(
@@ -507,6 +552,8 @@ private fun ChapterRow(
                 onGenerate = onGenerate,
                 onDeleteAudio = onDeleteAudio,
                 onSplit = onSplit,
+                onExport = onExport,
+                canExport = canExport,
                 onDelete = onDelete,
             )
         }
@@ -546,6 +593,8 @@ private fun ChapterMenu(
     onGenerate: () -> Unit,
     onDeleteAudio: () -> Unit,
     onSplit: () -> Unit,
+    onExport: () -> Unit,
+    canExport: Boolean,
     onDelete: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -575,6 +624,11 @@ private fun ChapterMenu(
                 text = { Text(stringResource(R.string.book_delete_audio)) },
                 enabled = canDeleteAudio,
                 onClick = { select(onDeleteAudio) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.book_export_chapter)) },
+                enabled = canExport,
+                onClick = { select(onExport) },
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.book_split_chapter)) },

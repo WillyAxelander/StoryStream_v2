@@ -1,5 +1,6 @@
 package com.storystream.v2.ui.screens
 
+import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.storystream.v2.StoryStreamApplication
 import com.storystream.v2.data.settings.AppSettings
 import com.storystream.v2.data.settings.SettingsRepository
+import com.storystream.v2.overlay.SubtitleOverlayController
 import com.storystream.v2.player.BookPlaybackCoordinator
 import com.storystream.v2.player.PlaybackState
 import com.storystream.v2.player.StreamingTtsEngine
@@ -28,8 +30,19 @@ class PlayerViewModel(
     private val engine: StreamingTtsEngine,
     private val settingsRepository: SettingsRepository,
     private val coordinator: BookPlaybackCoordinator,
+    private val subtitleOverlay: SubtitleOverlayController,
 ) : ViewModel() {
     val playback: StateFlow<PlaybackState> = engine.state
+
+    val subtitlesVisible: StateFlow<Boolean> = subtitleOverlay.isVisible
+
+    fun canShowSubtitles(): Boolean = subtitleOverlay.hasPermission()
+
+    fun subtitlePermissionIntent(): Intent = subtitleOverlay.createPermissionIntent()
+
+    fun showSubtitles() = subtitleOverlay.show()
+
+    fun hideSubtitles() = subtitleOverlay.hide()
 
     var fontSizeSp by mutableFloatStateOf(AppSettings.DEFAULT_READER_FONT_SIZE_SP)
         private set
@@ -118,6 +131,7 @@ class PlayerViewModel(
                     container.streamingTtsEngine,
                     container.settingsRepository,
                     container.bookPlaybackCoordinator,
+                    container.subtitleOverlayController,
                 )
             }
         }

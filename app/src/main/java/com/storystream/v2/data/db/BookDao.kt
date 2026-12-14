@@ -25,6 +25,12 @@ interface BookDao {
     @Query("$SELECT_SUMMARIES ORDER BY b.isArchived ASC, LOWER(b.title) ASC")
     fun observeBookSummariesAlphabetical(includeArchived: Boolean): Flow<List<BookSummary>>
 
+    @Query(
+        "SELECT id, title, lastSourceUrl, siteProfileId FROM books " +
+            "WHERE sourceType = 'WEB' AND isArchived = 0 AND lastSourceUrl IS NOT NULL ORDER BY updatedAt DESC",
+    )
+    fun observeWebBookMatchCandidates(): Flow<List<WebBookMatchCandidate>>
+
     @Query("SELECT * FROM books WHERE id = :bookId")
     fun observeBook(bookId: String): Flow<BookEntity?>
 

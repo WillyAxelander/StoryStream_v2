@@ -291,4 +291,23 @@
         <item quantity="one">Split into %1$d Chapter</item>
         <item quantity="other">Split into %1$d Chapters</item>
     </plurals>
+
+    <string name="player_subtitles_show">Show floating subtitles</string>
+    <string name="player_subtitles_hide">Hide floating subtitles</string>
+    <string name="subtitle_idle">StoryStream subtitles</string>
+    <string name="subtitle_lock">Lock</string>
+    <string name="subtitle_unlock">Unlock</string>
+    <string name="subtitle_close">Close</string>
+    <string name="subtitle_hide">Hide</string>
+    <string name="subtitle_channel_name">Floating subtitles</string>
+    <string name="subtitle_notification_title">StoryStream subtitles</string>
+    <string name="subtitle_notification_showing">Showing</string>
+    <string name="subtitle_notification_locked">Locked — taps pass through</string>
+
+    <string name="browser_new_chapter_for">New chapter for %1$s</string>
+    <string name="browser_append">Append</string>
+
+    <string name="book_export_audio">Export audio (.mp3)</string>
+    <string name="book_export_chapter">Export chapter (.mp3)</string>
+    <string name="book_exporting">Exporting audio…</string>
 </resources>

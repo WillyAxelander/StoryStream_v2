@@ -110,6 +110,14 @@ data class BookSummary(
     val updatedAt: Long,
 )
 
+/** What is needed to recognize a new page as belonging to a web book. */
+data class WebBookMatchCandidate(
+    val id: String,
+    val title: String,
+    val lastSourceUrl: String?,
+    val siteProfileId: String?,
+)
+
 /** A chapter without its text. */
 data class ChapterSummary(
     val id: String,

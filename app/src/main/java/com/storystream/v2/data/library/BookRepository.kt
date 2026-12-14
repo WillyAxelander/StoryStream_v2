@@ -8,6 +8,7 @@ import com.storystream.v2.data.db.ChapterEntity
 import com.storystream.v2.data.db.ChapterSummary
 import com.storystream.v2.data.db.SourceType
 import com.storystream.v2.data.db.StoryStreamDatabase
+import com.storystream.v2.data.db.WebBookMatchCandidate
 import com.storystream.v2.data.generation.GenerationBookStore
 import com.storystream.v2.data.storage.BookAudioStorage
 import com.storystream.v2.domain.cleaning.CleaningConfig
@@ -98,6 +99,9 @@ class BookRepository(
     fun observeActiveWebBooks(): Flow<List<BookSummary>> =
         bookDao.observeBookSummariesByUpdated(includeArchived = false)
             .map { books -> books.filter { it.sourceType == SourceType.WEB } }
+
+    /** Unarchived web books with a saved page, most recently updated first. */
+    fun observeWebBookMatchCandidates(): Flow<List<WebBookMatchCandidate>> = bookDao.observeWebBookMatchCandidates()
 
     /** Creates a web book from its first page. Returns the new book's ID. */
     suspend fun createWebBook(

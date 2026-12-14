@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.storystream.v2.R
+import com.storystream.v2.data.db.WebBookMatchCandidate
 import com.storystream.v2.domain.web.PickedElementInfo
 import com.storystream.v2.domain.web.PickerMode
 
@@ -127,9 +128,10 @@ internal fun WebBrowserPane(
         }
     }
 
-    fun triggerReadPage() {
+    /** The whole page, read with the site's saved profile if it has one. */
+    fun pageExtractionJs(): String {
         val profile = viewModel.activeSiteProfile
-        val js = if (profile != null) {
+        return if (profile != null) {
             WebBrowserRules.buildExtractBySelectorJs(
                 contentSelectorLiteral = viewModel.jsStringLiteral(profile.contentSelector),
                 nextSelectorLiteral = profile.nextChapterSelector?.let(viewModel::jsStringLiteral),
@@ -137,8 +139,20 @@ internal fun WebBrowserPane(
         } else {
             "window.__storystream && window.__storystream.extractAuto()"
         }
-        ensureScriptAndRun(js) { raw ->
+    }
+
+    fun triggerReadPage() {
+        ensureScriptAndRun(pageExtractionJs()) { raw ->
             viewModel.onExtractionResult(raw, startPlayback = true)
+        }
+    }
+
+    fun triggerAutoAppend(book: WebBookMatchCandidate) {
+        if (webViewRef == null) return
+        val pageUrl = viewModel.currentUrl
+        viewModel.onAutoAppendStarted(pageUrl)
+        ensureScriptAndRun(pageExtractionJs()) { raw ->
+            viewModel.onAutoAppendResult(raw, book, pageUrl)
         }
     }
 
@@ -268,6 +282,16 @@ internal fun WebBrowserPane(
                     },
                 )
             }
+        }
+
+        val matched = viewModel.matchedWebBook
+        if (matched != null && viewModel.pickerMode == null && !viewModel.isLoading) {
+            NewChapterBanner(
+                bookTitle = matched.title,
+                appending = viewModel.appendingUrl == viewModel.currentUrl,
+                onAppend = { triggerAutoAppend(matched) },
+                onDismiss = viewModel::dismissMatchedWebBook,
+            )
         }
 
         if (viewModel.currentUrl.isNotBlank()) {
@@ -446,6 +470,40 @@ private fun AddressBar(
             )
         } else {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+@Composable
+private fun NewChapterBanner(
+    bookTitle: String,
+    appending: Boolean,
+    onAppend: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.browser_new_chapter_for, bookTitle),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onAppend, enabled = !appending) {
+                Text(stringResource(R.string.browser_append))
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.action_dismiss),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

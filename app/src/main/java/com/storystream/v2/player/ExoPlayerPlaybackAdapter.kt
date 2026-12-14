@@ -39,6 +39,12 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
      */
     private var controller: ListenableFuture<MediaController>? = null
 
+    @Volatile
+    private var lastPositionMs = 0L
+
+    @Volatile
+    private var lastDurationMs = 0L
+
     @MainThread
     fun getOrCreatePlayer(): ExoPlayer = player ?: createPlayer().also { player = it }
 
@@ -80,6 +86,21 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
         disconnectSession()
         player?.release()
         player = null
+    }
+
+    /** Off the main thread, this is the value last read on it. */
+    override fun currentPositionMs(): Long {
+        if (Looper.myLooper() == handler.looper) {
+            lastPositionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        }
+        return lastPositionMs
+    }
+
+    override fun currentDurationMs(): Long {
+        if (Looper.myLooper() == handler.looper) {
+            lastDurationMs = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        }
+        return lastDurationMs
     }
 
     /** Unbinds from the playback service, so that it can shut down. */

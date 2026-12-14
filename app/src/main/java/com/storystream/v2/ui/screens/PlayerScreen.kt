@@ -1,5 +1,7 @@
 package com.storystream.v2.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +31,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -45,6 +49,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -100,6 +105,11 @@ fun PlayerScreen(
     // False once the listener has scrolled away from the sentence being read.
     var following by rememberSaveable { mutableStateOf(true) }
     val listState = rememberLazyListState()
+    val subtitlesVisible by viewModel.subtitlesVisible.collectAsStateWithLifecycle()
+    // The settings screen reports no result, so the permission is simply checked on return.
+    val overlayPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (viewModel.canShowSubtitles()) viewModel.showSubtitles()
+    }
 
     val view = LocalView.current
     DisposableEffect(view, state.isPlaying) {
@@ -112,7 +122,20 @@ fun PlayerScreen(
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        PlayerTopBar(state, onBack, onTune = { showSettings = true })
+        PlayerTopBar(
+            state = state,
+            subtitlesVisible = subtitlesVisible,
+            onBack = onBack,
+            onToggleSubtitles = {
+                when {
+                    subtitlesVisible -> viewModel.hideSubtitles()
+                    viewModel.canShowSubtitles() -> viewModel.showSubtitles()
+                    // Not every device has the settings screen for this.
+                    else -> runCatching { overlayPermission.launch(viewModel.subtitlePermissionIntent()) }
+                }
+            },
+            onTune = { showSettings = true },
+        )
         if (!state.isActive) {
             IdleMessage(onBack, Modifier.weight(1f))
         } else {
@@ -170,7 +193,13 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun PlayerTopBar(state: PlaybackState, onBack: () -> Unit, onTune: () -> Unit) {
+private fun PlayerTopBar(
+    state: PlaybackState,
+    subtitlesVisible: Boolean,
+    onBack: () -> Unit,
+    onToggleSubtitles: () -> Unit,
+    onTune: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -208,6 +237,15 @@ private fun PlayerTopBar(state: PlaybackState, onBack: () -> Unit, onTune: () ->
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        IconButton(onClick = onToggleSubtitles, enabled = state.isActive || subtitlesVisible) {
+            Icon(
+                imageVector = if (subtitlesVisible) Icons.Filled.Subtitles else Icons.Outlined.Subtitles,
+                contentDescription = stringResource(
+                    if (subtitlesVisible) R.string.player_subtitles_hide else R.string.player_subtitles_show,
+                ),
+                tint = if (subtitlesVisible) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+            )
         }
         IconButton(onClick = onTune, enabled = state.isActive) {
             Icon(Icons.Outlined.Tune, stringResource(R.string.player_settings_title))

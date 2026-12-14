@@ -1,0 +1,33 @@
+# Gradle / Build
+.gradle/
+build/
+**/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local machine config (SDK path, JDK override, secrets)
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+
+# Keystores & signing
+*.jks
+*.keystore
+keystore.properties
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*~

@@ -10,6 +10,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.storystream.v2.ui.screens.BookDetailScreen
+import com.storystream.v2.ui.screens.ChapterEditorScreen
+import com.storystream.v2.ui.screens.CleaningStudioScreen
 import com.storystream.v2.ui.screens.LibraryScreen
 import com.storystream.v2.ui.screens.LiveScreen
 import com.storystream.v2.ui.screens.PlayerScreen
@@ -19,6 +21,9 @@ private const val SETTINGS_ROUTE = "settings"
 internal const val PLAYER_ROUTE = "player"
 private const val BOOK_ID_ARG = "bookId"
 private const val BOOK_ROUTE = "book/{$BOOK_ID_ARG}"
+private const val CHAPTER_ID_ARG = "chapterId"
+private const val CLEANING_STUDIO_ROUTE = "$BOOK_ROUTE/clean"
+private const val CHAPTER_EDITOR_ROUTE = "$BOOK_ROUTE/chapter/{$CHAPTER_ID_ARG}/edit"
 
 @Composable
 fun StoryStreamNavHost(
@@ -50,6 +55,24 @@ fun StoryStreamNavHost(
                 bookId = bookId,
                 onBack = { navController.popBackStack(BOOK_ROUTE, inclusive = true) },
                 onOpenPlayer = navController::navigateToPlayer,
+                onOpenCleaningStudio = { navController.navigateToCleaningStudio(bookId) },
+                onEditChapter = { chapterId -> navController.navigateToChapterEditor(bookId, chapterId) },
+            )
+        }
+        composable(CLEANING_STUDIO_ROUTE) { entry ->
+            val bookId = entry.arguments?.getString(BOOK_ID_ARG) ?: return@composable
+            CleaningStudioScreen(
+                bookId = bookId,
+                onBack = { navController.popBackStack(CLEANING_STUDIO_ROUTE, inclusive = true) },
+            )
+        }
+        composable(CHAPTER_EDITOR_ROUTE) { entry ->
+            val bookId = entry.arguments?.getString(BOOK_ID_ARG) ?: return@composable
+            val chapterId = entry.arguments?.getString(CHAPTER_ID_ARG) ?: return@composable
+            ChapterEditorScreen(
+                bookId = bookId,
+                chapterId = chapterId,
+                onBack = { navController.popBackStack(CHAPTER_EDITOR_ROUTE, inclusive = true) },
             )
         }
         composable(TopLevelDestination.LIVE.route) {
@@ -82,6 +105,14 @@ fun NavHostController.navigateToTab(tab: TopLevelDestination) {
 
 fun NavHostController.navigateToBook(bookId: String) {
     navigate("book/$bookId") { launchSingleTop = true }
+}
+
+fun NavHostController.navigateToCleaningStudio(bookId: String) {
+    navigate("book/$bookId/clean") { launchSingleTop = true }
+}
+
+fun NavHostController.navigateToChapterEditor(bookId: String, chapterId: String) {
+    navigate("book/$bookId/chapter/$chapterId/edit") { launchSingleTop = true }
 }
 
 fun NavHostController.navigateToSettings() {

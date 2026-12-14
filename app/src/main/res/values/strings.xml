@@ -194,4 +194,60 @@
     <string name="settings_library_audio_size">Library audio: %1$s</string>
     <string name="settings_cache_size">Live temp cache: %1$s</string>
     <string name="settings_clear_cache">Clear Cache</string>
+
+    <string name="book_clean_prepare">Clean &amp; Prepare</string>
+    <string name="book_remove_empty_chapters">Remove empty chapters</string>
+    <string name="book_edit_text">Edit text</string>
+    <string name="book_chapter_edited">Edited</string>
+
+    <string name="diff_no_changes">No changes — text matches original</string>
+    <string name="diff_changes_only">Changes only</string>
+    <string name="diff_all_lines">All lines</string>
+
+    <string name="studio_title">Prepare &amp; Clean</string>
+    <string name="studio_sample_chapter">Sample chapter</string>
+    <string name="studio_no_chapters">No chapters</string>
+    <string name="studio_sentences_after_cleaning">Sentences after cleaning: %1$d</string>
+    <string name="studio_trim_start">Trim start: %1$d</string>
+    <string name="studio_trim_end">Trim end: %1$d</string>
+    <string name="studio_trim_less">Decrease, %1$s</string>
+    <string name="studio_trim_more">Increase, %1$s</string>
+    <string name="studio_rules_title">Cleaning rules</string>
+    <string name="studio_rules_enabled">%1$d / %2$d rules enabled</string>
+    <string name="studio_rules_expand">Show rules</string>
+    <string name="studio_rules_collapse">Hide rules</string>
+    <string name="studio_preview_title">Before / After</string>
+    <string name="studio_overwrite_manual">Overwrite manually edited chapters (%1$d)</string>
+    <string name="studio_apply">Apply to All Chapters</string>
+
+    <string name="rule_page_numbers">Page numbers</string>
+    <string name="rule_page_numbers_body">Removes lines that hold only a number</string>
+    <string name="rule_hyphenated_breaks">Hyphenated breaks</string>
+    <string name="rule_hyphenated_breaks_body">Rejoins words split by a hyphen at a line end</string>
+    <string name="rule_broken_line_breaks">Broken line breaks</string>
+    <string name="rule_broken_line_breaks_body">Joins sentences wrapped across lines</string>
+    <string name="rule_repeated_headers">Repeated headers and footers</string>
+    <string name="rule_repeated_headers_body">Removes short lines that appear three or more times</string>
+    <string name="rule_quotes">Normalize quotes</string>
+    <string name="rule_quotes_body">Turns curly quotes into straight ones</string>
+    <string name="rule_dashes">Normalize dashes</string>
+    <string name="rule_dashes_body">Gives long dashes one consistent form</string>
+    <string name="rule_whitespace">Extra spaces</string>
+    <string name="rule_whitespace_body">Collapses runs of spaces and trailing spaces</string>
+    <string name="rule_blank_lines">Extra blank lines</string>
+    <string name="rule_blank_lines_body">Leaves at most one blank line in a row</string>
+
+    <string name="editor_mode_edit">Edit Text</string>
+    <string name="editor_mode_compare">Compare</string>
+    <string name="editor_mode_sentences">Sentences</string>
+    <string name="editor_missing">This chapter no longer exists.</string>
+    <string name="editor_offline_audio_note">This chapter has offline audio — delete &amp; regenerate it after editing to hear changes</string>
+    <string name="editor_sentence_total">Spoken sentences: %1$d</string>
+    <string name="editor_discard_title">Discard changes?</string>
+    <string name="editor_discard_body">Your unsaved edits to this chapter will be lost.</string>
+    <string name="editor_discard">Discard</string>
+    <string name="editor_reset_action">Reset to raw text</string>
+    <string name="editor_reset_title">Reset to raw text?</string>
+    <string name="editor_reset_body">Cleaning and manual edits to this chapter will be undone. If its sentences change, its offline audio is deleted.</string>
+    <string name="editor_reset">Reset</string>
 </resources>

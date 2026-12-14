@@ -74,6 +74,8 @@ fun BookDetailScreen(
     bookId: String,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenCleaningStudio: () -> Unit,
+    onEditChapter: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: BookDetailViewModel = viewModel(factory = BookDetailViewModel.factory(bookId)),
 ) {
@@ -116,6 +118,7 @@ fun BookDetailScreen(
                             onRestoreBookmark = viewModel::restorePreviousBookmark
                                 .takeIf { book?.previousBookmarkChapterId != null },
                             onClearFinished = viewModel::clearFinishedChaptersAudio,
+                            onRemoveEmpty = viewModel::removeEmptyChapters,
                             onArchive = { dialog = DetailDialog.ARCHIVE },
                             onDelete = { dialog = DetailDialog.DELETE_BOOK },
                         )
@@ -144,6 +147,7 @@ fun BookDetailScreen(
                     onListen = { viewModel.playBook(onOpenPlayer) },
                     onGenerateAll = viewModel::generateAll,
                     onClearFinished = viewModel::clearFinishedChaptersAudio,
+                    onClean = onOpenCleaningStudio,
                 )
             }
             generation.lastError?.let { error ->
@@ -161,6 +165,7 @@ fun BookDetailScreen(
                     chapter = chapter,
                     isBookmarked = chapter.id == current.bookmarkChapterId,
                     onPlay = { viewModel.playChapter(chapter.id, onOpenPlayer) },
+                    onEdit = { onEditChapter(chapter.id) },
                     onGenerate = { viewModel.generateChapter(chapter.id) },
                     onDeleteAudio = { viewModel.deleteChapterAudio(chapter.id) },
                     onDelete = {
@@ -212,6 +217,7 @@ private fun BookDetailMenu(
     onRename: () -> Unit,
     onRestoreBookmark: (() -> Unit)?,
     onClearFinished: () -> Unit,
+    onRemoveEmpty: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -220,6 +226,7 @@ private fun BookDetailMenu(
         R.string.action_rename to onRename,
         onRestoreBookmark?.let { R.string.book_restore_bookmark to it },
         R.string.book_clear_finished_audio to onClearFinished,
+        R.string.book_remove_empty_chapters to onRemoveEmpty,
         R.string.action_archive to onArchive,
         R.string.action_delete to onDelete,
     )
@@ -248,6 +255,7 @@ private fun BookHeaderCard(
     onListen: () -> Unit,
     onGenerateAll: () -> Unit,
     onClearFinished: () -> Unit,
+    onClean: () -> Unit,
 ) {
     val offline = chapters.count { it.audioStatus == ChapterAudioStatus.READY }
     val audioBytes = chapters.sumOf { it.audioSizeBytes }
@@ -305,12 +313,21 @@ private fun BookHeaderCard(
                     stringResource(if (bookmarked != null) R.string.book_resume else R.string.book_listen),
                 )
             }
-            OutlinedButton(
-                onClick = onGenerateAll,
-                enabled = chapters.any { it.audioStatus != ChapterAudioStatus.READY },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.book_generate_all))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onGenerateAll,
+                    enabled = chapters.any { it.audioStatus != ChapterAudioStatus.READY },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.book_generate_all))
+                }
+                OutlinedButton(
+                    onClick = onClean,
+                    enabled = chapters.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.book_clean_prepare))
+                }
             }
             if (hasFinishedAudio(chapters, book.bookmarkChapterId)) {
                 OutlinedButton(onClick = onClearFinished, modifier = Modifier.fillMaxWidth()) {
@@ -413,6 +430,7 @@ private fun ChapterRow(
     chapter: ChapterSummary,
     isBookmarked: Boolean,
     onPlay: () -> Unit,
+    onEdit: () -> Unit,
     onGenerate: () -> Unit,
     onDeleteAudio: () -> Unit,
     onDelete: () -> Unit,
@@ -456,7 +474,10 @@ private fun ChapterRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                AudioStatusPill(chapter.audioStatus)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AudioStatusPill(chapter.audioStatus)
+                    if (chapter.isManuallyEdited) Pill(stringResource(R.string.book_chapter_edited))
+                }
             }
             if (isBookmarked) {
                 Icon(
@@ -471,6 +492,7 @@ private fun ChapterRow(
                     chapter.audioStatus == ChapterAudioStatus.ERROR,
                 canDeleteAudio = chapter.hasAudio,
                 onPlay = onPlay,
+                onEdit = onEdit,
                 onGenerate = onGenerate,
                 onDeleteAudio = onDeleteAudio,
                 onDelete = onDelete,
@@ -508,6 +530,7 @@ private fun ChapterMenu(
     canGenerate: Boolean,
     canDeleteAudio: Boolean,
     onPlay: () -> Unit,
+    onEdit: () -> Unit,
     onGenerate: () -> Unit,
     onDeleteAudio: () -> Unit,
     onDelete: () -> Unit,
@@ -525,6 +548,10 @@ private fun ChapterMenu(
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_play)) },
                 onClick = { select(onPlay) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.book_edit_text)) },
+                onClick = { select(onEdit) },
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.book_generate_offline)) },

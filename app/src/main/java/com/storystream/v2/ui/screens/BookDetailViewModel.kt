@@ -103,6 +103,12 @@ class BookDetailViewModel(
         }
     }
 
+    fun removeEmptyChapters() {
+        viewModelScope.launch {
+            snackbarMessage = removedEmptyMessage(bookRepository.removeEmptyChapters(bookId))
+        }
+    }
+
     fun deleteChapter(chapterId: String) {
         viewModelScope.launch {
             coordinator.stopIfPlaying(bookId, chapterId)

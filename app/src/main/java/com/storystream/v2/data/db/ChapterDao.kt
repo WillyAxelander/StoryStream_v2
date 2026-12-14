@@ -30,6 +30,10 @@ interface ChapterDao {
     @Insert
     suspend fun insertChapters(chapters: List<ChapterEntity>)
 
+    /** Null for a book with no chapters. */
+    @Query("SELECT MAX(orderIndex) FROM chapters WHERE bookId = :bookId")
+    suspend fun getMaxOrderIndex(bookId: String): Int?
+
     @Query(
         """
         UPDATE chapters SET audioStatus = :status, audioSentenceCount = :audioSentenceCount,

@@ -60,6 +60,13 @@ interface BookDao {
     @Query("UPDATE books SET playbackSpeed = :speed, updatedAt = :updatedAt WHERE id = :bookId")
     suspend fun updatePlaybackSpeed(bookId: String, speed: Float?, updatedAt: Long)
 
+    /** A null [sourceUrl] keeps the stored one. */
+    @Query(
+        "UPDATE books SET lastSourceUrl = COALESCE(:sourceUrl, lastSourceUrl), updatedAt = :updatedAt " +
+            "WHERE id = :bookId",
+    )
+    suspend fun updateLastSourceUrl(bookId: String, sourceUrl: String?, updatedAt: Long)
+
     @Query("DELETE FROM books WHERE id = :bookId")
     suspend fun deleteBook(bookId: String)
 

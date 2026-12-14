@@ -6,6 +6,7 @@ import com.storystream.v2.data.db.BookSummary
 import com.storystream.v2.data.db.ChapterAudioStatus
 import com.storystream.v2.data.db.ChapterEntity
 import com.storystream.v2.data.db.ChapterSummary
+import com.storystream.v2.data.db.SourceType
 import com.storystream.v2.data.db.StoryStreamDatabase
 import com.storystream.v2.data.generation.GenerationBookStore
 import com.storystream.v2.data.storage.BookAudioStorage
@@ -17,6 +18,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 enum class LibrarySortOrder { LAST_UPDATED, ALPHABETICAL }
@@ -76,21 +78,68 @@ class BookRepository(
             updatedAt = now,
         )
         val chapters = imported.chapters.mapIndexed { index, chapter ->
-            ChapterEntity(
-                id = newId(),
-                bookId = book.id,
-                orderIndex = index,
-                title = chapter.title,
-                rawText = chapter.rawText,
-                sentenceCount = sentenceSplitter.split(chapter.rawText).size,
-                updatedAt = now,
-            )
+            newChapter(book.id, index, chapter.title, chapter.rawText, now)
         }
         database.withTransaction {
             bookDao.insertBook(book)
             chapterDao.insertChapters(chapters)
         }
         book.id
+    }
+
+    /** Unarchived web books, most recently updated first. */
+    fun observeActiveWebBooks(): Flow<List<BookSummary>> =
+        bookDao.observeBookSummariesByUpdated(includeArchived = false)
+            .map { books -> books.filter { it.sourceType == SourceType.WEB } }
+
+    /** Creates a web book from its first page. Returns the new book's ID. */
+    suspend fun createWebBook(
+        title: String,
+        chapterTitle: String,
+        rawText: String,
+        sourceUrl: String,
+        siteProfileId: String?,
+    ): String = withContext(ioDispatcher) {
+        val now = now()
+        val bookTitle = title.trim().ifEmpty { chapterTitle.trim() }.ifEmpty { "Web Book" }
+        val book = BookEntity(
+            id = newId(),
+            title = bookTitle,
+            sourceType = SourceType.WEB,
+            siteProfileId = siteProfileId,
+            lastSourceUrl = sourceUrl,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val chapter = newChapter(book.id, 0, chapterTitle.trim().ifEmpty { bookTitle }, rawText, now)
+        database.withTransaction {
+            bookDao.insertBook(book)
+            chapterDao.insertChapters(listOf(chapter))
+        }
+        book.id
+    }
+
+    /**
+     * Adds a chapter at the end of an unarchived book and returns its ID. A null [sourceUrl] keeps
+     * the book's last source URL.
+     */
+    suspend fun appendChapterToBook(
+        bookId: String,
+        chapterTitle: String,
+        rawText: String,
+        sourceUrl: String? = null,
+    ): String = withContext(ioDispatcher) {
+        database.withTransaction {
+            val book = requireNotNull(bookDao.getBook(bookId)) { "No book with ID $bookId" }
+            require(!book.isArchived) { "Book $bookId is archived" }
+            val now = now()
+            val orderIndex = (chapterDao.getMaxOrderIndex(bookId) ?: -1) + 1
+            val title = chapterTitle.trim().ifEmpty { "Chapter ${orderIndex + 1}" }
+            val chapter = newChapter(bookId, orderIndex, title, rawText, now)
+            chapterDao.insertChapters(listOf(chapter))
+            bookDao.updateLastSourceUrl(bookId, sourceUrl, now)
+            chapter.id
+        }
     }
 
     /** A blank title is ignored. */
@@ -222,6 +271,17 @@ class BookRepository(
     override suspend fun setBookPlaybackSpeed(bookId: String, speed: Float?) {
         bookDao.updatePlaybackSpeed(bookId, speed, now())
     }
+
+    private fun newChapter(bookId: String, orderIndex: Int, title: String, rawText: String, now: Long) =
+        ChapterEntity(
+            id = newId(),
+            bookId = bookId,
+            orderIndex = orderIndex,
+            title = title,
+            rawText = rawText,
+            sentenceCount = sentenceSplitter.split(rawText).size,
+            updatedAt = now,
+        )
 
     private fun now(): Long = System.currentTimeMillis()
 

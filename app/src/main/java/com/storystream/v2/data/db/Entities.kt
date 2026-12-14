@@ -53,6 +53,32 @@ data class ChapterEntity(
     val updatedAt: Long,
 )
 
+/** How to read one website: where its text is and, optionally, where its next-chapter link is. */
+@Entity(tableName = "site_profiles", indices = [Index(value = ["host"], unique = true)])
+data class SiteProfileEntity(
+    @PrimaryKey val id: String,
+    /** Lowercase, without a leading "www.". */
+    val host: String,
+    val name: String,
+    val contentSelector: String,
+    val nextChapterSelector: String? = null,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+/** A page the in-app browser has visited or bookmarked. */
+@Entity(
+    tableName = "browser_entries",
+    indices = [Index(value = ["url"], unique = true), Index(value = ["isBookmark", "lastVisitedAt"])],
+)
+data class BrowserEntryEntity(
+    @PrimaryKey val id: String,
+    val url: String,
+    val title: String,
+    val isBookmark: Boolean = false,
+    val lastVisitedAt: Long,
+)
+
 /** A book as listed on the home screen. Carries no chapter text. */
 data class BookSummary(
     val id: String,

@@ -12,11 +12,15 @@ import com.storystream.v2.data.storage.BookAudioStorage
 import com.storystream.v2.data.storage.LiveCacheManager
 import com.storystream.v2.data.tts.KokoroClient
 import com.storystream.v2.data.tts.KokoroHttpClient
+import com.storystream.v2.data.web.BrowserHistoryRepository
+import com.storystream.v2.data.web.SiteProfileRepository
 import com.storystream.v2.domain.importer.BookFileImporter
 import com.storystream.v2.domain.importer.EpubImporter
 import com.storystream.v2.domain.importer.PdfImporter
 import com.storystream.v2.domain.importer.TxtImporter
 import com.storystream.v2.domain.text.SentenceSplitter
+import com.storystream.v2.domain.web.WebBridgeParser
+import com.storystream.v2.domain.web.WebScriptLoader
 import com.storystream.v2.player.BookPlaybackCoordinator
 import com.storystream.v2.player.ExoPlayerPlaybackAdapter
 import com.storystream.v2.player.StreamingTtsEngine
@@ -78,6 +82,10 @@ class AppContainer(context: Context) {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         )
     }
+    val siteProfileRepository by lazy { SiteProfileRepository(database.siteProfileDao()) }
+    val browserHistoryRepository by lazy { BrowserHistoryRepository(database.browserEntryDao()) }
+    val webBridgeParser = WebBridgeParser(json)
+    val webScriptLoader = WebScriptLoader(appContext)
     val bookFileImporter by lazy {
         BookFileImporter(
             context = appContext,

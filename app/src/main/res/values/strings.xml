@@ -30,11 +30,23 @@
     <string name="live_browser_body">Browse a page, pick the part you want spoken, and keep a story as a Web Book.</string>
 
     <string name="settings_server_title">Kokoro Server</string>
-    <string name="settings_server_body">Primary LAN address, optional Tailscale fallback and a connection test.</string>
+    <string name="settings_primary_url_label">Primary Server URL (LAN)</string>
+    <string name="settings_primary_url_placeholder" translatable="false">http://192.168.1.50:7860</string>
+    <string name="settings_fallback_url_label">Fallback Server URL (Tailscale, optional)</string>
+    <string name="settings_fallback_url_placeholder" translatable="false">http://100.x.x.x:7860</string>
+    <string name="settings_url_invalid">Enter a valid http:// or https:// address</string>
+    <string name="settings_endpoint_primary">Primary</string>
+    <string name="settings_endpoint_fallback">Fallback</string>
+    <string name="settings_save_and_test">Save &amp; Test Connection</string>
+    <string name="settings_locked_profile">Locked profile: %1$s · %2$s× gen · %3$s× baseline pitch</string>
     <string name="settings_appearance_title">Appearance</string>
-    <string name="settings_appearance_body">Follow the system, or always use the light or dark theme.</string>
-    <string name="settings_storage_title">Storage</string>
-    <string name="settings_storage_body">Cached audio size and temporary live cache cleanup.</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
     <string name="settings_playback_title">Playback</string>
-    <string name="settings_playback_body">Auto-bookmarking.</string>
+    <string name="settings_auto_bookmark_title">Auto-Bookmark</string>
+    <string name="settings_auto_bookmark_body">Automatically save your reading position on pause or stop</string>
+    <string name="settings_storage_title">Storage</string>
+    <string name="settings_cache_size">Live temp cache: %1$s</string>
+    <string name="settings_clear_cache">Clear Cache</string>
 </resources>

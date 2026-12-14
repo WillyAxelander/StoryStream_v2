@@ -17,7 +17,7 @@ import com.storystream.v2.ui.theme.StoryStreamTheme
 import com.storystream.v2.ui.theme.isDark
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: MainViewModel by viewModels()
+    private val viewModel: MainViewModel by viewModels { MainViewModel.Factory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -39,9 +39,16 @@ class MainActivity : ComponentActivity() {
                 StoryStreamApp(
                     serverStatus = state.serverStatus,
                     miniPlayer = state.miniPlayer,
+                    onServerStatusClick = viewModel::refreshServerStatus,
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The network may have changed while away, e.g. from home Wi-Fi to Tailscale.
+        viewModel.refreshServerStatus()
     }
 
     private companion object {

@@ -1,14 +1,29 @@
 package com.storystream.v2.data
 
+import android.content.Context
+import androidx.datastore.preferences.preferencesDataStore
+import com.storystream.v2.data.settings.DataStoreSettingsRepository
+import com.storystream.v2.data.settings.SettingsRepository
+import com.storystream.v2.data.storage.LiveCacheManager
+import com.storystream.v2.data.tts.KokoroClient
+import com.storystream.v2.data.tts.KokoroHttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 
-/**
- * Manual dependency container: one instance per process, owned by the Application.
- * Repositories and clients are added here as lazy properties.
- */
-class AppContainer {
-    val okHttpClient: OkHttpClient by lazy { OkHttpClient() }
+private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
-    val json: Json by lazy { Json { ignoreUnknownKeys = true } }
+/** App-wide dependencies, created once by the application. */
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val settingsRepository: SettingsRepository = DataStoreSettingsRepository(appContext.settingsDataStore)
+    val liveCacheManager = LiveCacheManager(appContext.cacheDir.resolve(LiveCacheManager.DIRECTORY_NAME))
+    val okHttpClient = OkHttpClient()
+    val json = Json { ignoreUnknownKeys = true }
+    val kokoroClient: KokoroClient = KokoroHttpClient(okHttpClient, json)
+    val serverStatusMonitor = ServerStatusMonitor(settingsRepository, kokoroClient, applicationScope)
 }

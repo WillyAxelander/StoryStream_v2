@@ -34,6 +34,7 @@ fun StoryStreamApp(
     serverStatus: ServerStatus,
     miniPlayer: MiniPlayerState,
     modifier: Modifier = Modifier,
+    onServerStatusClick: () -> Unit = {},
     onMiniPlayerPlayPause: () -> Unit = {},
     onMiniPlayerExpand: () -> Unit = {},
 ) {
@@ -51,7 +52,10 @@ fun StoryStreamApp(
             if (currentTab != null) {
                 MainTopBar(
                     serverStatus = serverStatus,
-                    onServerStatusClick = navController::navigateToSettings,
+                    onServerStatusClick = {
+                        onServerStatusClick()
+                        navController.navigateToSettings()
+                    },
                     onSettingsClick = navController::navigateToSettings,
                 )
             }

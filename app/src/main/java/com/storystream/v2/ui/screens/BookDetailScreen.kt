@@ -1,0 +1,419 @@
+package com.storystream.v2.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.storystream.v2.R
+import com.storystream.v2.data.db.BookEntity
+import com.storystream.v2.data.db.ChapterAudioStatus
+import com.storystream.v2.data.db.ChapterSummary
+import com.storystream.v2.data.storage.LiveCacheManager
+import com.storystream.v2.ui.components.ConfirmDialog
+import com.storystream.v2.ui.components.Pill
+import com.storystream.v2.ui.components.RenameDialog
+
+private enum class DetailDialog { RENAME, ARCHIVE, DELETE_BOOK, DELETE_CHAPTER }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BookDetailScreen(
+    bookId: String,
+    onBack: () -> Unit,
+    onOpenPlayer: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: BookDetailViewModel = viewModel(factory = BookDetailViewModel.factory(bookId)),
+) {
+    val book by viewModel.book.collectAsStateWithLifecycle()
+    val chapters by viewModel.chapters.collectAsStateWithLifecycle()
+
+    var dialog by rememberSaveable { mutableStateOf<DetailDialog?>(null) }
+    var chapterToDelete by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val message = viewModel.snackbarMessage
+    LaunchedEffect(message) {
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            viewModel.onSnackbarShown()
+        }
+    }
+
+    Scaffold(
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(book?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
+                actions = {
+                    if (book != null) {
+                        BookDetailMenu(
+                            onRename = { dialog = DetailDialog.RENAME },
+                            onClearFinished = viewModel::clearFinishedChaptersAudio,
+                            onArchive = { dialog = DetailDialog.ARCHIVE },
+                            onDelete = { dialog = DetailDialog.DELETE_BOOK },
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        val current = book ?: return@Scaffold
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            item(key = "header") {
+                BookHeaderCard(
+                    book = current,
+                    chapters = chapters,
+                    onListen = { viewModel.playBook(onOpenPlayer) },
+                    onClearFinished = viewModel::clearFinishedChaptersAudio,
+                )
+            }
+            items(chapters, key = { it.id }) { chapter ->
+                ChapterRow(
+                    chapter = chapter,
+                    isBookmarked = chapter.id == current.bookmarkChapterId,
+                    onPlay = { viewModel.playChapter(chapter.id, onOpenPlayer) },
+                    onDeleteAudio = { viewModel.deleteChapterAudio(chapter.id) },
+                    onDelete = {
+                        chapterToDelete = chapter.id
+                        dialog = DetailDialog.DELETE_CHAPTER
+                    },
+                )
+            }
+        }
+    }
+
+    val current = book ?: return
+    val dismiss = { dialog = null }
+    when (dialog) {
+        DetailDialog.RENAME -> RenameDialog(
+            currentTitle = current.title,
+            onConfirm = viewModel::renameBook,
+            onDismiss = dismiss,
+        )
+        DetailDialog.ARCHIVE -> ConfirmDialog(
+            title = stringResource(R.string.dialog_archive_title),
+            body = stringResource(R.string.dialog_archive_body),
+            confirmLabel = stringResource(R.string.action_archive),
+            onConfirm = { viewModel.archiveBook(onBack) },
+            onDismiss = dismiss,
+        )
+        DetailDialog.DELETE_BOOK -> ConfirmDialog(
+            title = stringResource(R.string.dialog_delete_book_title),
+            body = stringResource(R.string.dialog_delete_book_body, current.title),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = { viewModel.deleteBook(onBack) },
+            onDismiss = dismiss,
+        )
+        DetailDialog.DELETE_CHAPTER -> chapters.firstOrNull { it.id == chapterToDelete }?.let { chapter ->
+            ConfirmDialog(
+                title = stringResource(R.string.dialog_delete_chapter_title),
+                body = stringResource(R.string.dialog_delete_chapter_body, chapter.title),
+                confirmLabel = stringResource(R.string.action_delete),
+                onConfirm = { viewModel.deleteChapter(chapter.id) },
+                onDismiss = dismiss,
+            )
+        }
+        null -> Unit
+    }
+}
+
+@Composable
+private fun BookDetailMenu(
+    onRename: () -> Unit,
+    onClearFinished: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val items = listOf(
+        R.string.action_rename to onRename,
+        R.string.book_clear_finished_audio to onClearFinished,
+        R.string.action_archive to onArchive,
+        R.string.action_delete to onDelete,
+    )
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.action_more))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            items.forEach { (label, action) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    onClick = {
+                        expanded = false
+                        action()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookHeaderCard(
+    book: BookEntity,
+    chapters: List<ChapterSummary>,
+    onListen: () -> Unit,
+    onClearFinished: () -> Unit,
+) {
+    val offline = chapters.count { it.audioStatus == ChapterAudioStatus.READY }
+    val audioBytes = chapters.sumOf { it.audioSizeBytes }
+    val bookmarked = chapters.firstOrNull { it.id == book.bookmarkChapterId }
+
+    Card(
+        modifier = Modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Pill(book.sourceType.name)
+            Text(
+                text = listOf(
+                    pluralStringResource(R.plurals.chapter_count, chapters.size, chapters.size),
+                    stringResource(R.string.offline_count, offline),
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(R.string.book_audio_size, LiveCacheManager.formatBytes(audioBytes)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (bookmarked != null) {
+                Text(
+                    text = stringResource(
+                        R.string.book_bookmark_summary,
+                        bookmarked.orderIndex + 1,
+                        book.bookmarkSentenceIndex + 1,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Button(
+                onClick = onListen,
+                enabled = chapters.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(end = ButtonDefaults.IconSpacing)
+                        .size(ButtonDefaults.IconSize),
+                )
+                Text(
+                    stringResource(if (bookmarked != null) R.string.book_resume else R.string.book_listen),
+                )
+            }
+            if (hasFinishedAudio(chapters, book.bookmarkChapterId)) {
+                OutlinedButton(onClick = onClearFinished, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.book_clear_finished_audio))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChapterRow(
+    chapter: ChapterSummary,
+    isBookmarked: Boolean,
+    onPlay: () -> Unit,
+    onDeleteAudio: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .clickable(onClick = onPlay)
+                .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "${chapter.orderIndex + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = chapter.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = chapterSubtitle(chapter),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AudioStatusPill(chapter.audioStatus)
+            }
+            if (isBookmarked) {
+                Icon(
+                    imageVector = Icons.Rounded.Bookmark,
+                    contentDescription = stringResource(R.string.book_bookmarked_chapter),
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            ChapterMenu(
+                canDeleteAudio = chapter.hasAudio,
+                onPlay = onPlay,
+                onDeleteAudio = onDeleteAudio,
+                onDelete = onDelete,
+            )
+        }
+    }
+}
+
+@Composable
+private fun chapterSubtitle(chapter: ChapterSummary): String = listOfNotNull(
+    pluralStringResource(R.plurals.sentence_count, chapter.sentenceCount, chapter.sentenceCount),
+    chapter.audioSizeBytes.takeIf { it > 0 }?.let(LiveCacheManager::formatBytes),
+).joinToString(" · ")
+
+@Composable
+private fun AudioStatusPill(status: ChapterAudioStatus) {
+    val colors = MaterialTheme.colorScheme
+    val (label, container, content) = when (status) {
+        ChapterAudioStatus.NONE ->
+            Triple(R.string.audio_status_stream, colors.surfaceContainerHigh, colors.onSurfaceVariant)
+        ChapterAudioStatus.QUEUED ->
+            Triple(R.string.audio_status_queued, colors.secondaryContainer, colors.onSecondaryContainer)
+        ChapterAudioStatus.GENERATING ->
+            Triple(R.string.audio_status_generating, colors.tertiaryContainer, colors.onTertiaryContainer)
+        ChapterAudioStatus.READY ->
+            Triple(R.string.audio_status_offline, colors.primaryContainer, colors.onPrimaryContainer)
+        ChapterAudioStatus.ERROR ->
+            Triple(R.string.audio_status_error, colors.errorContainer, colors.onErrorContainer)
+    }
+    Pill(stringResource(label), containerColor = container, contentColor = content)
+}
+
+@Composable
+private fun ChapterMenu(
+    canDeleteAudio: Boolean,
+    onPlay: () -> Unit,
+    onDeleteAudio: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val select = { action: () -> Unit ->
+        expanded = false
+        action()
+    }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.action_more))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_play)) },
+                onClick = { select(onPlay) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.book_delete_audio)) },
+                enabled = canDeleteAudio,
+                onClick = { select(onDeleteAudio) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.book_delete_chapter)) },
+                onClick = { select(onDelete) },
+            )
+        }
+    }
+}

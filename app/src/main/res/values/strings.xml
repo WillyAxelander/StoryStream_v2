@@ -21,7 +21,55 @@
     <string name="coming_soon">Coming soon</string>
 
     <string name="library_empty_title">Your shelf is empty</string>
-    <string name="library_empty_body">Soon you\'ll be able to import EPUB, PDF and TXT books here, or save a story from the web as a Web Book.</string>
+    <string name="library_empty_body">Import an EPUB, PDF or TXT book to start listening.</string>
+    <string name="library_import">Import</string>
+    <string name="library_import_book">Import Book</string>
+    <string name="library_importing">Importing book…</string>
+    <string name="library_sort_recent">Recent</string>
+    <string name="library_sort_alphabetical">A–Z</string>
+    <string name="library_show_archived">Show archived</string>
+    <string name="library_total_audio">Audio: %1$s</string>
+    <string name="library_archived_chip">Archived</string>
+    <string name="library_archived_subtitle">Finished · archived</string>
+
+    <plurals name="chapter_count">
+        <item quantity="one">%1$d chapter</item>
+        <item quantity="other">%1$d chapters</item>
+    </plurals>
+    <plurals name="sentence_count">
+        <item quantity="one">%1$d sentence</item>
+        <item quantity="other">%1$d sentences</item>
+    </plurals>
+    <string name="offline_count">%1$d offline</string>
+
+    <string name="action_more">More options</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+
+    <string name="dialog_rename_title">Rename book</string>
+    <string name="dialog_rename_label">Title</string>
+    <string name="dialog_archive_title">Archive book?</string>
+    <string name="dialog_archive_body">Permanently deletes audio and chapter text to free space while keeping this book in your archived reading log.</string>
+    <string name="dialog_delete_book_title">Delete book?</string>
+    <string name="dialog_delete_book_body">\"%1$s\" and its audio will be permanently deleted.</string>
+    <string name="dialog_delete_chapter_title">Delete chapter?</string>
+    <string name="dialog_delete_chapter_body">\"%1$s\", its text and its audio will be permanently deleted.</string>
+
+    <string name="book_audio_size">Audio on device: %1$s</string>
+    <string name="book_bookmark_summary">Bookmarked: Chapter %1$d · Sentence %2$d</string>
+    <string name="book_bookmarked_chapter">Bookmarked</string>
+    <string name="book_listen">Listen</string>
+    <string name="book_resume">Resume</string>
+    <string name="book_clear_finished_audio">Clear finished audio</string>
+    <string name="book_delete_audio">Delete audio (keep text)</string>
+    <string name="book_delete_chapter">Delete chapter</string>
+    <string name="audio_status_stream">Stream</string>
+    <string name="audio_status_queued">Queued</string>
+    <string name="audio_status_generating">Generating</string>
+    <string name="audio_status_offline">Offline</string>
+    <string name="audio_status_error">Error</string>
 
     <string name="live_heading">Listen to anything</string>
     <string name="live_quick_read_title">Quick Read</string>
@@ -87,6 +135,7 @@
     <string name="settings_auto_bookmark_title">Auto-Bookmark</string>
     <string name="settings_auto_bookmark_body">Automatically save your reading position on pause or stop</string>
     <string name="settings_storage_title">Storage</string>
+    <string name="settings_library_audio_size">Library audio: %1$s</string>
     <string name="settings_cache_size">Live temp cache: %1$s</string>
     <string name="settings_clear_cache">Clear Cache</string>
 </resources>

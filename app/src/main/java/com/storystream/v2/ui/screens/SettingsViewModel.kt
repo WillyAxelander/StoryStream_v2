@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.storystream.v2.StoryStreamApplication
 import com.storystream.v2.data.ServerStatusMonitor
+import com.storystream.v2.data.library.BookRepository
 import com.storystream.v2.data.settings.AppSettings
 import com.storystream.v2.data.settings.SettingsRepository
 import com.storystream.v2.data.settings.UrlNormalizer
@@ -31,8 +32,13 @@ class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val serverStatusMonitor: ServerStatusMonitor,
     private val liveCacheManager: LiveCacheManager,
+    bookRepository: BookRepository,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
+
+    /** Null until the first load. */
+    val libraryAudioBytes: StateFlow<Long?> = bookRepository.observeTotalLibraryAudioBytes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val settings: StateFlow<AppSettings> = settingsRepository.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
@@ -124,6 +130,7 @@ class SettingsViewModel(
                     container.settingsRepository,
                     container.serverStatusMonitor,
                     container.liveCacheManager,
+                    container.bookRepository,
                     createSavedStateHandle(),
                 )
             }

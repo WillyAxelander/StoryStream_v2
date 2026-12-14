@@ -2,10 +2,12 @@ package com.storystream.v2.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import com.storystream.v2.ui.screens.BookDetailScreen
 import com.storystream.v2.ui.screens.LibraryScreen
 import com.storystream.v2.ui.screens.LiveScreen
 import com.storystream.v2.ui.screens.PlayerScreen
@@ -13,6 +15,8 @@ import com.storystream.v2.ui.screens.SettingsScreen
 
 private const val SETTINGS_ROUTE = "settings"
 internal const val PLAYER_ROUTE = "player"
+private const val BOOK_ID_ARG = "bookId"
+private const val BOOK_ROUTE = "book/{$BOOK_ID_ARG}"
 
 @Composable
 fun StoryStreamNavHost(
@@ -24,7 +28,24 @@ fun StoryStreamNavHost(
         startDestination = TopLevelDestination.LIBRARY.route,
         modifier = modifier,
     ) {
-        composable(TopLevelDestination.LIBRARY.route) { LibraryScreen() }
+        composable(TopLevelDestination.LIBRARY.route) { entry ->
+            LibraryScreen(
+                onOpenBook = { bookId ->
+                    // An import can finish after the user has moved on; do not pull them back then.
+                    if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        navController.navigateToBook(bookId)
+                    }
+                },
+            )
+        }
+        composable(BOOK_ROUTE) { entry ->
+            val bookId = entry.arguments?.getString(BOOK_ID_ARG) ?: return@composable
+            BookDetailScreen(
+                bookId = bookId,
+                onBack = { navController.popBackStack(BOOK_ROUTE, inclusive = true) },
+                onOpenPlayer = navController::navigateToPlayer,
+            )
+        }
         composable(TopLevelDestination.LIVE.route) {
             LiveScreen(
                 onOpenSettings = navController::navigateToSettings,
@@ -50,6 +71,10 @@ fun NavHostController.navigateToTab(tab: TopLevelDestination) {
         launchSingleTop = true
         restoreState = true
     }
+}
+
+fun NavHostController.navigateToBook(bookId: String) {
+    navigate("book/$bookId") { launchSingleTop = true }
 }
 
 fun NavHostController.navigateToSettings() {

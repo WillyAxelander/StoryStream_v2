@@ -75,6 +75,7 @@ fun SettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val connection by viewModel.connectionInfo.collectAsStateWithLifecycle()
+    val libraryAudioBytes by viewModel.libraryAudioBytes.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = modifier,
@@ -108,7 +109,7 @@ fun SettingsScreen(
             ServerCard(viewModel, connection)
             AppearanceCard(settings.themeMode, viewModel::setThemeMode)
             PlaybackCard(settings.autoBookmark, viewModel::setAutoBookmark)
-            StorageCard(viewModel.cacheSizeBytes, viewModel::clearCache)
+            StorageCard(libraryAudioBytes, viewModel.cacheSizeBytes, viewModel::clearCache)
         }
     }
 }
@@ -302,8 +303,15 @@ private fun PlaybackCard(autoBookmark: Boolean, onAutoBookmarkChange: (Boolean) 
 }
 
 @Composable
-private fun StorageCard(cacheSizeBytes: Long?, onClearCache: () -> Unit) {
+private fun StorageCard(libraryAudioBytes: Long?, cacheSizeBytes: Long?, onClearCache: () -> Unit) {
     SettingsCard(Icons.Outlined.Storage, stringResource(R.string.settings_storage_title)) {
+        Text(
+            text = stringResource(
+                R.string.settings_library_audio_size,
+                libraryAudioBytes?.let(LiveCacheManager::formatBytes) ?: "…",
+            ),
+            style = MaterialTheme.typography.bodyLarge,
+        )
         Text(
             text = stringResource(
                 R.string.settings_cache_size,

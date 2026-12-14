@@ -55,7 +55,6 @@
     <string name="settings_endpoint_primary">Primary</string>
     <string name="settings_endpoint_fallback">Fallback</string>
     <string name="settings_save_and_test">Save &amp; Test Connection</string>
-    <string name="settings_locked_profile">Locked profile: %1$s · %2$s× gen · %3$s× baseline pitch</string>
     <string name="settings_appearance_title">Appearance</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>

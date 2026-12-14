@@ -60,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.storystream.v2.R
 import com.storystream.v2.data.storage.LiveCacheManager
-import com.storystream.v2.data.tts.KokoroDefaults
 import com.storystream.v2.data.tts.ServerConnectionInfo
 import com.storystream.v2.data.tts.ServerEndpointKind
 import com.storystream.v2.domain.ServerStatus
@@ -154,19 +153,6 @@ private fun ServerCard(viewModel: SettingsViewModel, connection: ServerConnectio
                 )
             }
             Text(stringResource(R.string.settings_save_and_test))
-        }
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-            Text(
-                text = stringResource(
-                    R.string.settings_locked_profile,
-                    KokoroDefaults.VOICE,
-                    KokoroDefaults.GENERATION_SPEED.toString(),
-                    KokoroDefaults.BASELINE_PITCH.toString(),
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
         }
     }
 }

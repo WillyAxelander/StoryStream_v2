@@ -50,6 +50,7 @@ fun StoryStreamNavHost(
             LiveScreen(
                 onOpenSettings = navController::navigateToSettings,
                 onOpenPlayer = navController::navigateToPlayer,
+                onOpenBook = navController::navigateToBook,
             )
         }
         composable(PLAYER_ROUTE) {

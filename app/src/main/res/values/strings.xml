@@ -46,6 +46,7 @@
     <string name="action_rename">Rename</string>
     <string name="action_archive">Archive</string>
     <string name="action_delete">Delete</string>
+    <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>
 
     <string name="dialog_rename_title">Rename book</string>
@@ -110,6 +111,44 @@
     <string name="live_sentence_pending">Not buffered</string>
     <string name="live_browser_title">In-App Browser</string>
     <string name="live_browser_body">Browse a page, pick the part you want spoken, and keep a story as a Web Book.</string>
+    <string name="live_tab_browser">Browser</string>
+
+    <string name="browser_address_placeholder">Search or enter URL</string>
+    <string name="browser_forward">Forward</string>
+    <string name="browser_reload">Reload</string>
+    <string name="browser_bookmark_toggle">Bookmark page</string>
+    <string name="browser_sheet_bookmarks">Bookmarks</string>
+    <string name="browser_sheet_recent">Recent</string>
+    <string name="browser_sheet_profiles">Profiles</string>
+    <string name="browser_bookmarks_empty">No bookmarked pages yet. Tap the star icon on any page to save it.</string>
+    <string name="browser_recent_empty">Pages you visit will show up here.</string>
+    <string name="browser_profiles_empty">Use Pick Area on a webpage to save a reusable site profile for that domain.</string>
+    <string name="browser_clear_history">Clear history</string>
+    <string name="browser_home_subtitle">Enter any web address or search above. Logins and cookies stay signed in, and you can read any page, picked container, or highlighted selection aloud.</string>
+    <string name="browser_read_page">Read Page</string>
+    <string name="browser_read_with_profile">Read (Profile)</string>
+    <string name="browser_pick_area">Pick Area</string>
+    <string name="browser_read_selection">Read Selection</string>
+    <string name="browser_read_from_here">Read From Here</string>
+    <string name="browser_reader_view">Reader View</string>
+    <string name="browser_next_page">Next Page</string>
+    <string name="browser_add_web_book">Add Web Book</string>
+    <string name="browser_picker_hint_content">Tap a text block on the page</string>
+    <string name="browser_picker_hint_next">Tap the Next Chapter link</string>
+    <string name="browser_read_area">Read Area</string>
+    <string name="browser_expand_parent">Expand Parent</string>
+    <string name="browser_pick_next_link">Pick Next Link</string>
+    <string name="browser_save_profile">Save Profile</string>
+    <string name="browser_save_profile_title">Save Site Profile</string>
+    <string name="browser_save_profile_body">Future pages on %1$s will extract text with one tap using this selector.</string>
+    <string name="browser_profile_name_label">Site name</string>
+    <string name="browser_selector_caption">Content: %1$s</string>
+    <string name="browser_next_selector_caption">Next link: %1$s</string>
+    <string name="browser_save_web_book_title">Save to Library</string>
+    <string name="browser_web_book_new">New Web Book</string>
+    <string name="browser_web_book_append">Append Chapter</string>
+    <string name="browser_book_title_label">Book title</string>
+    <string name="browser_chapter_title_label">Chapter title</string>
 
     <string name="live_clean">Clean</string>
 

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +37,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +64,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.storystream.v2.R
 import com.storystream.v2.player.PlaybackState
-import com.storystream.v2.ui.components.InfoCard
 
 /** Items in front of the sentences: the input and the sticky controls. */
 private const val ITEMS_BEFORE_SENTENCES = 2
@@ -71,7 +74,89 @@ fun LiveScreen(
     modifier: Modifier = Modifier,
     onOpenSettings: () -> Unit = {},
     onOpenPlayer: () -> Unit = {},
+    onOpenBook: (String) -> Unit = {},
     viewModel: LiveViewModel = viewModel(factory = LiveViewModel.Factory),
+    browserViewModel: WebBrowserViewModel = viewModel(factory = WebBrowserViewModel.Factory),
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val statusMsg = browserViewModel.statusMessage
+    LaunchedEffect(statusMsg) {
+        if (statusMsg != null) {
+            snackbarHostState.showSnackbar(statusMsg)
+            browserViewModel.consumeStatusMessage()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            LiveModeSwitcher(
+                selected = browserViewModel.activeTab,
+                onSelect = browserViewModel::selectTab,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // Keep WebBrowserPane mounted so switching to Quick Read preserves the open webpage.
+                WebBrowserPane(
+                    viewModel = browserViewModel,
+                    onOpenPlayer = onOpenPlayer,
+                    onOpenBook = onOpenBook,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (browserViewModel.activeTab == LiveTabMode.QUICK_READ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        QuickReadPane(
+                            viewModel = viewModel,
+                            onOpenSettings = onOpenSettings,
+                            onOpenPlayer = onOpenPlayer,
+                        )
+                    }
+                }
+            }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 56.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LiveModeSwitcher(
+    selected: LiveTabMode,
+    onSelect: (LiveTabMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val options = listOf(
+        LiveTabMode.BROWSER to stringResource(R.string.live_tab_browser),
+        LiveTabMode.QUICK_READ to stringResource(R.string.live_quick_read_title),
+    )
+    SingleChoiceSegmentedButtonRow(modifier = modifier) {
+        options.forEachIndexed { index, (mode, label) ->
+            SegmentedButton(
+                selected = mode == selected,
+                onClick = { onSelect(mode) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            ) {
+                Text(label)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QuickReadPane(
+    viewModel: LiveViewModel,
+    onOpenSettings: () -> Unit,
+    onOpenPlayer: () -> Unit,
 ) {
     val state by viewModel.playback.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -81,7 +166,7 @@ fun LiveScreen(
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 20.dp),
     ) {
         item(key = "input") { QuickReadInput(viewModel, compact = state.isActive) }
@@ -106,15 +191,6 @@ fun LiveScreen(
                     isCurrent = index == state.currentIndex,
                     isBuffered = index in state.bufferedIndices,
                     isGenerating = index == state.generatingIndex,
-                )
-            }
-        } else {
-            item(key = "browser") {
-                InfoCard(
-                    icon = Icons.Outlined.Public,
-                    title = stringResource(R.string.live_browser_title),
-                    body = stringResource(R.string.live_browser_body),
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
         }

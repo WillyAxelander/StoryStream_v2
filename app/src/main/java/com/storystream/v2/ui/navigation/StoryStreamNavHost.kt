@@ -23,7 +23,7 @@ fun StoryStreamNavHost(
         modifier = modifier,
     ) {
         composable(TopLevelDestination.LIBRARY.route) { LibraryScreen() }
-        composable(TopLevelDestination.LIVE.route) { LiveScreen() }
+        composable(TopLevelDestination.LIVE.route) { LiveScreen(onOpenSettings = navController::navigateToSettings) }
         composable(SETTINGS_ROUTE) {
             // popBackStack on the entry's own route ignores a second tap during the exit animation.
             SettingsScreen(onBack = { navController.popBackStack(SETTINGS_ROUTE, inclusive = true) })

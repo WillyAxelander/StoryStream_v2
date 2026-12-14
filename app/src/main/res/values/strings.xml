@@ -25,7 +25,24 @@
 
     <string name="live_heading">Listen to anything</string>
     <string name="live_quick_read_title">Quick Read</string>
-    <string name="live_quick_read_body">Paste any text, clean it up and press play. Audio starts while the rest is still generating.</string>
+    <string name="live_input_placeholder">Paste or type something to hear it read aloud</string>
+    <string name="live_paste">Paste</string>
+    <string name="live_sample">Sample</string>
+    <string name="live_sample_text">The lighthouse keeper climbed the stairs at dusk, as she had every evening for thirty years. Dr. Harlow had warned her about the 112 steps, but she only laughed. At the top she found a small brass key lying beside the lamp. \"Who left you here?\" she whispered. Far below, someone knocked three times on the door.</string>
+    <string name="action_previous_sentence">Previous sentence</string>
+    <string name="action_next_sentence">Next sentence</string>
+    <string name="action_stop">Stop</string>
+    <string name="live_position">Sentence %1$d of %2$d · Buffered: %3$d/%2$d</string>
+    <string name="live_status_playing">Playing</string>
+    <string name="live_status_paused">Paused</string>
+    <string name="live_status_paused_buffering">Paused · Buffering ahead…</string>
+    <string name="live_status_buffering">Buffering…</string>
+    <string name="live_status_finished">Finished</string>
+    <string name="live_status_error">Stopped by an error</string>
+    <string name="live_open_settings">Open Settings</string>
+    <string name="live_sentence_buffered">Buffered</string>
+    <string name="live_sentence_generating">Generating</string>
+    <string name="live_sentence_pending">Not buffered</string>
     <string name="live_browser_title">In-App Browser</string>
     <string name="live_browser_body">Browse a page, pick the part you want spoken, and keep a story as a Web Book.</string>
 

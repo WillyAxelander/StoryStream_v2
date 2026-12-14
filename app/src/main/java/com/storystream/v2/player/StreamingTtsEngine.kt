@@ -1,0 +1,302 @@
+package com.storystream.v2.player
+
+import com.storystream.v2.data.settings.SettingsRepository
+import com.storystream.v2.data.storage.LiveCacheManager
+import com.storystream.v2.data.tts.KokoroClient
+import com.storystream.v2.data.tts.KokoroDefaults
+import com.storystream.v2.domain.text.SentenceSplitter
+import java.io.File
+import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Reads a list of sentences aloud while synthesizing the ones ahead. Only one request to Kokoro
+ * runs at a time, and pausing playback leaves that buffering running.
+ *
+ * Not thread safe: [scope] must have a single-threaded dispatcher (the main thread in the app), and
+ * the public functions must be called on that thread.
+ */
+class StreamingTtsEngine(
+    private val kokoroClient: KokoroClient,
+    private val settingsRepository: SettingsRepository,
+    private val liveCacheManager: LiveCacheManager,
+    private val playbackAdapter: AudioPlaybackAdapter,
+    private val sentenceSplitter: SentenceSplitter,
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val lookaheadCount: Int = DEFAULT_LOOKAHEAD,
+) {
+    private class Session(val directory: File, val job: Job) {
+        val files = mutableMapOf<Int, File>()
+        val wakeUp = Channel<Unit>(Channel.CONFLATED)
+        var request: Job? = null
+
+        /** The sentence handed to the player and not yet finished. */
+        var loadedIndex: Int? = null
+
+        /** A sentence that failed ahead of time. It is retried when playback reaches it. */
+        var failedIndex: Int? = null
+    }
+
+    private val _state = MutableStateFlow(PlaybackState())
+    val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    private val current: PlaybackState
+        get() = _state.value
+
+    private var session: Session? = null
+
+    init {
+        // Undispatched, so that no event can be emitted before the subscription exists.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { playbackAdapter.events.collect(::onEvent) }
+    }
+
+    fun startSession(title: String, rawText: String) = startSentences(title, sentenceSplitter.split(rawText))
+
+    fun startSentences(title: String, sentences: List<String>) {
+        endSession()
+        val idle = PlaybackState(userSpeed = current.userSpeed, userPitch = current.userPitch)
+        if (sentences.isEmpty()) {
+            _state.value = idle.copy(errorMessage = "There is nothing to read in that text.")
+            return
+        }
+        val id = UUID.randomUUID().toString()
+        val job = SupervisorJob(scope.coroutineContext.job)
+        val started = Session(liveCacheManager.sessionDir(id), job)
+        session = started
+        _state.value = idle.copy(
+            sessionId = id,
+            title = title,
+            sentences = sentences.toList(),
+            isPlaying = true,
+            isBuffering = true,
+        )
+        CoroutineScope(scope.coroutineContext + job).launch { buffer(started) }
+    }
+
+    fun pause() {
+        if (session == null || !current.isPlaying) return
+        _state.update { it.copy(isPlaying = false, isPaused = true, isBuffering = false) }
+        playbackAdapter.pause()
+    }
+
+    /** Also retries after an error, and starts over once finished. */
+    fun resume() {
+        val session = session ?: return
+        if (current.isPlaying) return
+        if (current.isFinished) return moveTo(0, play = true, byUser = true)
+
+        if (current.errorMessage != null) session.failedIndex = null
+        _state.update { it.copy(isPlaying = true, isPaused = false, errorMessage = null) }
+        if (session.loadedIndex == current.currentIndex) {
+            playbackAdapter.resume()
+        } else {
+            playCurrent(session)
+        }
+        session.wakeUp.trySend(Unit)
+    }
+
+    fun togglePlayPause() = if (current.isPlaying) pause() else resume()
+
+    fun nextSentence() = seekToSentence(current.currentIndex + 1)
+
+    fun previousSentence() = seekToSentence(current.currentIndex - 1)
+
+    /** Plays from [index], clamped to the text. */
+    fun seekToSentence(index: Int) {
+        if (session == null) return
+        moveTo(index.coerceIn(0, current.sentences.lastIndex), play = true, byUser = true)
+    }
+
+    fun setSpeedAndPitch(speed: Float, pitch: Float) {
+        _state.update { it.copy(userSpeed = speed, userPitch = pitch) }
+        playbackAdapter.setPlaybackParameters(speed, effectivePitch(pitch))
+    }
+
+    fun stop() {
+        endSession()
+        _state.value = PlaybackState(userSpeed = current.userSpeed, userPitch = current.userPitch)
+    }
+
+    private fun endSession() {
+        val ended = session ?: return
+        session = null
+        playbackAdapter.stop()
+        ended.job.cancel()
+        scope.launch {
+            // Joined first, so that a write in progress cannot bring the directory back.
+            ended.job.join()
+            withContext(ioDispatcher) { ended.directory.deleteRecursively() }
+        }
+    }
+
+    private fun moveTo(index: Int, play: Boolean, byUser: Boolean) {
+        val session = session ?: return
+        if (byUser || session.failedIndex == index) session.failedIndex = null
+        session.loadedIndex = null
+        _state.update {
+            it.copy(
+                currentIndex = index,
+                isPlaying = play,
+                isPaused = !play,
+                isBuffering = false,
+                isFinished = false,
+                errorMessage = null,
+            )
+        }
+        // A cached file simply replaces the old one; otherwise the old audio has to be silenced.
+        if (!play || cachedFile(session, index) == null) playbackAdapter.stop()
+        playCurrent(session)
+        // These come last: the buffer worker may run as soon as it is touched.
+        cancelObsoleteRequest(session)
+        session.wakeUp.trySend(Unit)
+    }
+
+    private fun playCurrent(session: Session) {
+        if (!current.isPlaying) return
+        val index = current.currentIndex
+        val file = cachedFile(session, index)
+        _state.update { it.copy(isBuffering = file == null) }
+        if (file != null) {
+            session.loadedIndex = index
+            playbackAdapter.playFile(file, current.userSpeed, effectivePitch(current.userPitch))
+        }
+    }
+
+    /** Null if not synthesized yet, or if the cache has been cleared since. */
+    private fun cachedFile(session: Session, index: Int): File? {
+        val file = session.files[index] ?: return null
+        if (file.isFile) return file
+        session.files.remove(index)
+        publishBuffered(session)
+        return null
+    }
+
+    private fun publishBuffered(session: Session) {
+        _state.update { it.copy(bufferedIndices = session.files.keys.toSet()) }
+    }
+
+    private suspend fun buffer(session: Session): Unit = coroutineScope {
+        while (true) {
+            val index = nextToGenerate(session)
+            if (index == null) {
+                session.wakeUp.receive()
+                continue
+            }
+            _state.update { it.copy(generatingIndex = index) }
+            val request = launch(start = CoroutineStart.LAZY) { generate(session, index) }
+            session.request = request
+            request.join()
+            _state.update { it.copy(generatingIndex = null) }
+        }
+    }
+
+    /** The current sentence first, then the ones after it. */
+    private fun nextToGenerate(session: Session): Int? {
+        if (current.errorMessage != null) return null
+        val index = (current.currentIndex..windowEnd()).firstOrNull { cachedFile(session, it) == null }
+        val failed = session.failedIndex
+        return index?.takeIf { failed == null || it < failed }
+    }
+
+    private fun windowEnd(): Int = minOf(current.sentences.lastIndex, current.currentIndex + lookaheadCount)
+
+    /** Drops the running request if another sentence is now more urgent. */
+    private fun cancelObsoleteRequest(session: Session) {
+        val generating = current.generatingIndex ?: return
+        if (generating == current.currentIndex) return
+        val currentIsReady = cachedFile(session, current.currentIndex) != null
+        if (currentIsReady && generating in current.currentIndex..windowEnd()) return
+        _state.update { it.copy(generatingIndex = null) }
+        session.request?.cancel()
+    }
+
+    private suspend fun generate(session: Session, index: Int) {
+        try {
+            val settings = settingsRepository.settingsFlow.first()
+            val audio = kokoroClient.synthesize(
+                current.sentences[index],
+                settings.primaryServerUrl,
+                settings.fallbackServerUrl,
+            )
+            val file = withContext(ioDispatcher) {
+                session.directory.mkdirs()
+                File(session.directory, "sentence_$index.${audio.format.extension}")
+                    .apply { writeBytes(audio.bytes) }
+            }
+            session.files[index] = file
+            publishBuffered(session)
+            if (index == current.currentIndex && session.loadedIndex != index) playCurrent(session)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (index == current.currentIndex) {
+                fail(error.message ?: "Could not generate audio")
+            } else {
+                session.failedIndex = index
+            }
+        }
+    }
+
+    private fun fail(message: String) {
+        _state.update {
+            it.copy(isPlaying = false, isPaused = false, isBuffering = false, errorMessage = message)
+        }
+    }
+
+    private fun onEvent(event: PlaybackEvent) {
+        val session = session ?: return
+        when (event) {
+            PlaybackEvent.Completed -> onCompleted(session)
+            is PlaybackEvent.PlaybackError -> {
+                if (session.loadedIndex != current.currentIndex) return
+                session.loadedIndex = null
+                // The file may be damaged, so a retry generates it again.
+                session.files.remove(current.currentIndex)?.delete()
+                publishBuffered(session)
+                fail("Playback failed: ${event.message}")
+            }
+            PlaybackEvent.PausedBySystem -> if (current.isPlaying) {
+                _state.update { it.copy(isPlaying = false, isPaused = true, isBuffering = false) }
+            }
+        }
+    }
+
+    private fun onCompleted(session: Session) {
+        // Ignores a completion that arrives after playback has moved elsewhere.
+        if (session.loadedIndex != current.currentIndex) return
+        session.loadedIndex = null
+        if (current.currentIndex < current.sentences.lastIndex) {
+            moveTo(current.currentIndex + 1, play = current.isPlaying, byUser = false)
+        } else {
+            _state.update {
+                it.copy(isPlaying = false, isPaused = false, isBuffering = false, isFinished = true)
+            }
+        }
+    }
+
+    private fun effectivePitch(userPitch: Float): Float =
+        (userPitch * KokoroDefaults.BASELINE_PITCH).coerceIn(MIN_PITCH, MAX_PITCH)
+
+    companion object {
+        const val DEFAULT_LOOKAHEAD = 4
+        private const val MIN_PITCH = 0.5f
+        private const val MAX_PITCH = 2.0f
+    }
+}

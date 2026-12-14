@@ -40,6 +40,8 @@ class MainActivity : ComponentActivity() {
                     serverStatus = state.serverStatus,
                     miniPlayer = state.miniPlayer,
                     onServerStatusClick = viewModel::refreshServerStatus,
+                    onMiniPlayerPlayPause = viewModel::onMiniPlayerPlayPause,
+                    onMiniPlayerExpand = viewModel::onMiniPlayerExpand,
                 )
             }
         }

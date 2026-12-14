@@ -9,6 +9,9 @@ class LiveCacheManager(private val directory: File) {
     fun cacheSizeBytes(): Long =
         directory.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
+    /** Where one Live session keeps its audio. The directory is not created here. */
+    fun sessionDir(sessionId: String): File = File(directory, sessionId)
+
     /** Empties the cache, keeping the directory itself. Returns false if anything could not be deleted. */
     fun clearCache(): Boolean =
         directory.listFiles().orEmpty().fold(true) { allDeleted, file ->

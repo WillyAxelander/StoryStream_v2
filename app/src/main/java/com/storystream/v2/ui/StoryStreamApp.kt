@@ -36,7 +36,7 @@ fun StoryStreamApp(
     modifier: Modifier = Modifier,
     onServerStatusClick: () -> Unit = {},
     onMiniPlayerPlayPause: () -> Unit = {},
-    onMiniPlayerExpand: () -> Unit = {},
+    onMiniPlayerExpand: () -> TopLevelDestination = { TopLevelDestination.LIVE },
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -70,7 +70,12 @@ fun StoryStreamApp(
                     MiniPlayer(
                         state = miniPlayer,
                         onPlayPause = onMiniPlayerPlayPause,
-                        onExpand = onMiniPlayerExpand,
+                        onExpand = {
+                            val tab = onMiniPlayerExpand()
+                            // Leave Settings first, so that it is not saved as part of a tab's stack.
+                            if (currentTab == null) navController.popBackStack()
+                            navController.navigateToTab(tab)
+                        },
                         // Without the tab bar below, the player has to clear the system bar itself.
                         modifier = if (currentTab == null) Modifier.navigationBarsPadding() else Modifier,
                     )

@@ -7,6 +7,10 @@ import com.storystream.v2.data.settings.SettingsRepository
 import com.storystream.v2.data.storage.LiveCacheManager
 import com.storystream.v2.data.tts.KokoroClient
 import com.storystream.v2.data.tts.KokoroHttpClient
+import com.storystream.v2.domain.text.SentenceSplitter
+import com.storystream.v2.player.AudioPlaybackAdapter
+import com.storystream.v2.player.ExoPlayerPlaybackAdapter
+import com.storystream.v2.player.StreamingTtsEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,4 +30,15 @@ class AppContainer(context: Context) {
     val json = Json { ignoreUnknownKeys = true }
     val kokoroClient: KokoroClient = KokoroHttpClient(okHttpClient, json)
     val serverStatusMonitor = ServerStatusMonitor(settingsRepository, kokoroClient, applicationScope)
+    val sentenceSplitter = SentenceSplitter()
+    val playbackAdapter: AudioPlaybackAdapter = ExoPlayerPlaybackAdapter(appContext)
+    val streamingTtsEngine = StreamingTtsEngine(
+        kokoroClient = kokoroClient,
+        settingsRepository = settingsRepository,
+        liveCacheManager = liveCacheManager,
+        playbackAdapter = playbackAdapter,
+        sentenceSplitter = sentenceSplitter,
+        // The engine is confined to the main thread, where the UI calls it.
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    )
 }

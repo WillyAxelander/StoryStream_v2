@@ -16,8 +16,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -26,6 +29,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** What the library needs to know about a book chapter being played. */
+sealed interface BookSessionEvent {
+    /** The last sentence of the chapter has been played to its end. */
+    data class ChapterCompleted(val bookId: String, val chapterId: String, val chapterOrderIndex: Int) :
+        BookSessionEvent
+
+    /** A position worth remembering: playback paused, ended or was replaced. */
+    data class PositionMilestone(val bookId: String, val chapterId: String, val sentenceIndex: Int) :
+        BookSessionEvent
+
+    /** A remote "previous" on the first sentence of a chapter that has one before it. */
+    data class PreviousChapterRequested(val bookId: String, val chapterId: String) : BookSessionEvent
+}
 
 /**
  * Reads a list of sentences aloud while synthesizing the ones ahead. Only one request to Kokoro
@@ -46,6 +63,15 @@ class StreamingTtsEngine(
 ) {
     private class Session(val directory: File, val job: Job) {
         val files = mutableMapOf<Int, File>()
+
+        /** Sentences read from the library's offline audio, which is never deleted here. */
+        val permanentFiles = mutableSetOf<Int>()
+
+        /** A book's own speed, which wins over the saved one. */
+        var speedOverride: Float? = null
+
+        /** Whether any audio has reached the player. */
+        var hasPlayed = false
         val wakeUp = Channel<Unit>(Channel.CONFLATED)
         var request: Job? = null
 
@@ -67,6 +93,12 @@ class StreamingTtsEngine(
 
     private var session: Session? = null
 
+    private val _bookEvents = MutableSharedFlow<BookSessionEvent>(extraBufferCapacity = 64)
+    val bookEvents: SharedFlow<BookSessionEvent> = _bookEvents.asSharedFlow()
+
+    private var savedSpeed = current.userSpeed
+    private var savedPitch = current.userPitch
+
     init {
         // Undispatched, so that no event can be emitted before the subscription exists.
         scope.launch(start = CoroutineStart.UNDISPATCHED) { playbackAdapter.events.collect(::onEvent) }
@@ -76,7 +108,10 @@ class StreamingTtsEngine(
                 .map { it.playbackSpeed to it.playbackPitch }
                 .distinctUntilChanged()
                 .collect { (speed, pitch) ->
-                    if (speed != current.userSpeed || pitch != current.userPitch) setSpeedAndPitch(speed, pitch)
+                    savedSpeed = speed
+                    savedPitch = pitch
+                    val wanted = session?.speedOverride ?: speed
+                    if (wanted != current.userSpeed || pitch != current.userPitch) applySpeedAndPitch(wanted, pitch)
                 }
         }
     }
@@ -85,7 +120,49 @@ class StreamingTtsEngine(
 
     fun startSentences(title: String, sentences: List<String>) {
         endSession()
-        val idle = PlaybackState(userSpeed = current.userSpeed, userPitch = current.userPitch)
+        start(PlaybackState(title = title), sentences)
+    }
+
+    /**
+     * Plays a library chapter. Sentences found in [offlineFiles] are played from disk without any
+     * request to Kokoro; the others are streamed as usual.
+     */
+    fun startBookChapter(
+        bookId: String,
+        bookTitle: String,
+        chapterId: String,
+        chapterTitle: String,
+        chapterOrderIndex: Int,
+        totalChapters: Int,
+        sentences: List<String>,
+        startSentenceIndex: Int = 0,
+        offlineFiles: Map<Int, File> = emptyMap(),
+        speedOverride: Float? = null,
+    ) {
+        // The player is only paused: emptying it would drop the media notification between chapters.
+        endSession(keepPlayer = sentences.isNotEmpty())
+        val book = PlaybackState(
+            title = listOf(chapterTitle, bookTitle).filter { it.isNotBlank() }.joinToString(" · "),
+            bookId = bookId,
+            bookTitle = bookTitle,
+            chapterId = chapterId,
+            chapterTitle = chapterTitle,
+            chapterOrderIndex = chapterOrderIndex,
+            totalChapters = totalChapters,
+        )
+        start(book, sentences, startSentenceIndex, offlineFiles, speedOverride)
+    }
+
+    private fun start(
+        template: PlaybackState,
+        sentences: List<String>,
+        startIndex: Int = 0,
+        offlineFiles: Map<Int, File> = emptyMap(),
+        speedOverride: Float? = null,
+    ) {
+        val speed = speedOverride ?: savedSpeed
+        if (speed != current.userSpeed || savedPitch != current.userPitch) applySpeedAndPitch(speed, savedPitch)
+        val idle = PlaybackState(userSpeed = speed, userPitch = savedPitch)
         if (sentences.isEmpty()) {
             _state.value = idle.copy(errorMessage = "There is nothing to read in that text.")
             return
@@ -93,14 +170,25 @@ class StreamingTtsEngine(
         val id = UUID.randomUUID().toString()
         val job = SupervisorJob(scope.coroutineContext.job)
         val started = Session(liveCacheManager.sessionDir(id), job)
+        started.speedOverride = speedOverride
+        offlineFiles.forEach { (index, file) ->
+            if (index in sentences.indices && file.isFile) {
+                started.files[index] = file
+                started.permanentFiles += index
+            }
+        }
         session = started
-        _state.value = idle.copy(
+        _state.value = template.copy(
             sessionId = id,
-            title = title,
             sentences = sentences.toList(),
+            currentIndex = startIndex.coerceIn(0, sentences.lastIndex),
+            bufferedIndices = started.files.keys.toSet(),
             isPlaying = true,
             isBuffering = true,
+            userSpeed = speed,
+            userPitch = savedPitch,
         )
+        playCurrent(started)
         CoroutineScope(scope.coroutineContext + job).launch { buffer(started) }
     }
 
@@ -108,6 +196,7 @@ class StreamingTtsEngine(
         if (session == null || !current.isPlaying) return
         _state.update { it.copy(isPlaying = false, isPaused = true, isBuffering = false) }
         playbackAdapter.pause()
+        emitMilestone()
     }
 
     /** Also retries after an error, and starts over once finished. */
@@ -162,20 +251,37 @@ class StreamingTtsEngine(
         seekToSentence(origin)
     }
 
+    /** During a book chapter the speed stays with that session. */
     fun setSpeedAndPitch(speed: Float, pitch: Float) {
+        if (current.isBookSession) session?.speedOverride = speed
+        applySpeedAndPitch(speed, pitch)
+    }
+
+    private fun applySpeedAndPitch(speed: Float, pitch: Float) {
         _state.update { it.copy(userSpeed = speed, userPitch = pitch) }
         playbackAdapter.setPlaybackParameters(effectiveSpeed(speed), effectivePitch(pitch))
     }
 
-    fun stop() {
-        endSession()
-        _state.value = PlaybackState(userSpeed = current.userSpeed, userPitch = current.userPitch)
+    /** [savePosition] is false when the position is obsolete, e.g. the book is being deleted. */
+    fun stop(savePosition: Boolean = true) {
+        endSession(savePosition = savePosition)
+        _state.value = PlaybackState(userSpeed = savedSpeed, userPitch = savedPitch)
+        playbackAdapter.setPlaybackParameters(effectiveSpeed(savedSpeed), effectivePitch(savedPitch))
     }
 
-    private fun endSession() {
+    private fun emitMilestone() {
+        val bookId = current.bookId ?: return
+        val chapterId = current.chapterId ?: return
+        _bookEvents.tryEmit(BookSessionEvent.PositionMilestone(bookId, chapterId, current.currentIndex))
+    }
+
+    private fun endSession(keepPlayer: Boolean = false, savePosition: Boolean = true) {
         val ended = session ?: return
+        // A chapter that was never heard says nothing about where the listener is, and a finished
+        // one has already been reported.
+        if (savePosition && ended.hasPlayed && !current.isFinished) emitMilestone()
         session = null
-        playbackAdapter.stop()
+        if (keepPlayer) playbackAdapter.pause() else playbackAdapter.stop()
         ended.job.cancel()
         scope.launch {
             // Joined first, so that a write in progress cannot bring the directory back.
@@ -219,6 +325,7 @@ class StreamingTtsEngine(
         if (items.isEmpty()) return
         session.loadedIndex = items.first().sentenceIndex
         session.highestQueuedIndex = items.last().sentenceIndex
+        session.hasPlayed = true
         playbackAdapter.playQueue(items, effectiveSpeed(current.userSpeed), effectivePitch(current.userPitch))
     }
 
@@ -249,6 +356,7 @@ class StreamingTtsEngine(
         val file = session.files[index] ?: return null
         if (file.isFile) return file
         session.files.remove(index)
+        session.permanentFiles.remove(index)
         publishBuffered(session)
         return null
     }
@@ -327,6 +435,7 @@ class StreamingTtsEngine(
         _state.update {
             it.copy(isPlaying = false, isPaused = false, isBuffering = false, errorMessage = message)
         }
+        if (session?.hasPlayed == true) emitMilestone()
     }
 
     private fun onEvent(event: PlaybackEvent) {
@@ -337,19 +446,31 @@ class StreamingTtsEngine(
             PlaybackEvent.PlayRequested -> resume()
             PlaybackEvent.PauseRequested -> pause()
             PlaybackEvent.NextRequested -> nextSentence()
-            PlaybackEvent.PreviousRequested -> previousSentence()
+            PlaybackEvent.PreviousRequested -> onPreviousRequested()
             is PlaybackEvent.PlaybackError -> {
                 if (session.loadedIndex != current.currentIndex) return
                 session.loadedIndex = null
                 session.highestQueuedIndex = null
-                // The file may be damaged, so a retry generates it again.
-                session.files.remove(current.currentIndex)?.delete()
+                // The file may be damaged, so a retry generates it again. Offline audio is kept.
+                val damaged = session.files.remove(current.currentIndex)
+                if (!session.permanentFiles.remove(current.currentIndex)) damaged?.delete()
                 publishBuffered(session)
                 fail("Playback failed: ${event.message}")
             }
             PlaybackEvent.PausedBySystem -> if (current.isPlaying) {
                 _state.update { it.copy(isPlaying = false, isPaused = true, isBuffering = false) }
+                emitMilestone()
             }
+        }
+    }
+
+    private fun onPreviousRequested() {
+        val bookId = current.bookId
+        val chapterId = current.chapterId
+        if (current.currentIndex == 0 && current.hasPreviousChapter && bookId != null && chapterId != null) {
+            _bookEvents.tryEmit(BookSessionEvent.PreviousChapterRequested(bookId, chapterId))
+        } else {
+            previousSentence()
         }
     }
 
@@ -374,6 +495,12 @@ class StreamingTtsEngine(
             _state.update {
                 it.copy(isPlaying = false, isPaused = false, isBuffering = false, isFinished = true)
             }
+            val bookId = current.bookId ?: return
+            val chapterId = current.chapterId ?: return
+            emitMilestone()
+            _bookEvents.tryEmit(
+                BookSessionEvent.ChapterCompleted(bookId, chapterId, current.chapterOrderIndex),
+            )
         }
     }
 

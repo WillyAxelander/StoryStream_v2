@@ -3,6 +3,8 @@ package com.storystream.v2.data
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import com.storystream.v2.data.db.StoryStreamDatabase
+import com.storystream.v2.data.generation.AndroidGenerationForegroundController
+import com.storystream.v2.data.generation.OfflineGenerationManager
 import com.storystream.v2.data.library.BookRepository
 import com.storystream.v2.data.settings.DataStoreSettingsRepository
 import com.storystream.v2.data.settings.SettingsRepository
@@ -15,6 +17,7 @@ import com.storystream.v2.domain.importer.EpubImporter
 import com.storystream.v2.domain.importer.PdfImporter
 import com.storystream.v2.domain.importer.TxtImporter
 import com.storystream.v2.domain.text.SentenceSplitter
+import com.storystream.v2.player.BookPlaybackCoordinator
 import com.storystream.v2.player.ExoPlayerPlaybackAdapter
 import com.storystream.v2.player.StreamingTtsEngine
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +56,28 @@ class AppContainer(context: Context) {
         BookAudioStorage(appContext.filesDir.resolve(BookAudioStorage.DIRECTORY_NAME))
     }
     val bookRepository by lazy { BookRepository(database, bookAudioStorage, sentenceSplitter) }
+    val foregroundController by lazy { AndroidGenerationForegroundController(appContext) }
+    val offlineGenerationManager by lazy {
+        OfflineGenerationManager(
+            bookStore = bookRepository,
+            audioStorage = bookAudioStorage,
+            kokoroClient = kokoroClient,
+            settingsRepository = settingsRepository,
+            sentenceSplitter = sentenceSplitter,
+            foregroundController = foregroundController,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
+    }
+    val bookPlaybackCoordinator by lazy {
+        BookPlaybackCoordinator(
+            bookRepository = bookRepository,
+            bookAudioStorage = bookAudioStorage,
+            settingsRepository = settingsRepository,
+            sentenceSplitter = sentenceSplitter,
+            streamingTtsEngine = streamingTtsEngine,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
+    }
     val bookFileImporter by lazy {
         BookFileImporter(
             context = appContext,

@@ -45,8 +45,11 @@ class MainActivity : ComponentActivity() {
             }
 
             // Asked when there is first something to show a notification for.
-            LaunchedEffect(state.miniPlayer.visible) {
-                if (state.miniPlayer.visible) requestNotificationPermissionOnce()
+            val generation by (application as StoryStreamApplication).container
+                .offlineGenerationManager.progress.collectAsStateWithLifecycle()
+            val needsNotification = state.miniPlayer.visible || generation.isRunning
+            LaunchedEffect(needsNotification) {
+                if (needsNotification) requestNotificationPermissionOnce()
             }
 
             StoryStreamTheme(themeMode = state.themeMode) {

@@ -7,9 +7,11 @@ import com.storystream.v2.data.db.ChapterAudioStatus
 import com.storystream.v2.data.db.ChapterEntity
 import com.storystream.v2.data.db.ChapterSummary
 import com.storystream.v2.data.db.StoryStreamDatabase
+import com.storystream.v2.data.generation.GenerationBookStore
 import com.storystream.v2.data.storage.BookAudioStorage
 import com.storystream.v2.domain.importer.ImportedBook
 import com.storystream.v2.domain.text.SentenceSplitter
+import com.storystream.v2.player.BookPlaybackStore
 import java.util.UUID
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,7 +30,7 @@ class BookRepository(
     private val audioStorage: BookAudioStorage,
     private val sentenceSplitter: SentenceSplitter,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) {
+) : GenerationBookStore, BookPlaybackStore {
     private val bookDao = database.bookDao()
     private val chapterDao = database.chapterDao()
 
@@ -44,7 +46,21 @@ class BookRepository(
 
     fun observeChapters(bookId: String): Flow<List<ChapterSummary>> = chapterDao.observeChapterSummaries(bookId)
 
-    suspend fun getChapter(chapterId: String): ChapterEntity? = chapterDao.getChapter(chapterId)
+    override suspend fun getBook(bookId: String): BookEntity? = bookDao.getBook(bookId)
+
+    override suspend fun getChapter(chapterId: String): ChapterEntity? = chapterDao.getChapter(chapterId)
+
+    override suspend fun getChapterSummaries(bookId: String): List<ChapterSummary> =
+        chapterDao.getChapterSummaries(bookId)
+
+    override suspend fun updateChapterAudioState(
+        chapterId: String,
+        status: ChapterAudioStatus,
+        audioSentenceCount: Int,
+        audioSizeBytes: Long,
+    ) = chapterDao.updateAudioState(chapterId, status, audioSentenceCount, audioSizeBytes, now())
+
+    override suspend fun resetInterruptedGeneration() = chapterDao.resetInterruptedGeneration()
 
     suspend fun getChapterByOrder(bookId: String, orderIndex: Int): ChapterEntity? =
         chapterDao.getChapterByOrder(bookId, orderIndex)
@@ -158,12 +174,18 @@ class BookRepository(
 
     /**
      * Saves the reading position. A jump (another chapter, or more than [JUMP_THRESHOLD_SENTENCES]
-     * sentences away) keeps the old position as the previous bookmark.
+     * sentences away) keeps the old position as the previous bookmark. [isContinuation] marks
+     * ordinary progress into the next chapter, which is not a jump.
      */
-    suspend fun saveProtectedBookmark(bookId: String, chapterId: String, sentenceIndex: Int): Unit =
+    override suspend fun saveProtectedBookmark(
+        bookId: String,
+        chapterId: String,
+        sentenceIndex: Int,
+        isContinuation: Boolean,
+    ): Unit =
         database.withTransaction {
             val book = bookDao.getBook(bookId) ?: return@withTransaction
-            val isJump = book.bookmarkChapterId != null &&
+            val isJump = !isContinuation && book.bookmarkChapterId != null &&
                 (book.bookmarkChapterId != chapterId ||
                     abs(sentenceIndex - book.bookmarkSentenceIndex) > JUMP_THRESHOLD_SENTENCES)
             bookDao.updateBookmark(
@@ -180,7 +202,7 @@ class BookRepository(
      * Swaps the bookmark with the previous one, so a restore can itself be undone.
      * Returns false if there is no previous bookmark to go back to.
      */
-    suspend fun restorePreviousBookmark(bookId: String): Boolean =
+    override suspend fun restorePreviousBookmark(bookId: String): Boolean =
         database.withTransaction {
             val book = bookDao.getBook(bookId) ?: return@withTransaction false
             val previousId = book.previousBookmarkChapterId ?: return@withTransaction false
@@ -197,7 +219,7 @@ class BookRepository(
         }
 
     /** Null goes back to the default speed. */
-    suspend fun setBookPlaybackSpeed(bookId: String, speed: Float?) {
+    override suspend fun setBookPlaybackSpeed(bookId: String, speed: Float?) {
         bookDao.updatePlaybackSpeed(bookId, speed, now())
     }
 

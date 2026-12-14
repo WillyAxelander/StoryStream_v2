@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.storystream.v2.StoryStreamApplication
 import com.storystream.v2.data.settings.AppSettings
 import com.storystream.v2.data.settings.SettingsRepository
+import com.storystream.v2.player.BookPlaybackCoordinator
 import com.storystream.v2.player.PlaybackState
 import com.storystream.v2.player.StreamingTtsEngine
 import kotlinx.coroutines.Job
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 class PlayerViewModel(
     private val engine: StreamingTtsEngine,
     private val settingsRepository: SettingsRepository,
+    private val coordinator: BookPlaybackCoordinator,
 ) : ViewModel() {
     val playback: StateFlow<PlaybackState> = engine.state
 
@@ -57,9 +59,17 @@ class PlayerViewModel(
 
     fun togglePlayPause() = engine.togglePlayPause()
 
-    fun previous() = engine.previousSentence()
+    fun previous() = coordinator.previousSentenceOrChapter()
 
     fun next() = engine.nextSentence()
+
+    fun previousChapter() {
+        viewModelScope.launch { coordinator.previousChapter() }
+    }
+
+    fun nextChapter() {
+        viewModelScope.launch { coordinator.nextChapter() }
+    }
 
     fun jumpToSentence(index: Int) = engine.jumpToSentence(index)
 
@@ -70,12 +80,7 @@ class PlayerViewModel(
     /** Applied at once; call [saveSpeed] when the adjustment is done. */
     fun setSpeed(speed: Float) = engine.setSpeedAndPitch(speed, AppSettings.DEFAULT_PLAYBACK_PITCH)
 
-    fun saveSpeed() {
-        val speed = engine.state.value.userSpeed
-        viewModelScope.launch {
-            settingsRepository.setPlaybackSpeed(speed)
-        }
-    }
+    fun saveSpeed() = coordinator.setSpeedForActiveSession(engine.state.value.userSpeed)
 
     fun setFontSize(sizeSp: Float) {
         fontSizeSp = sizeSp.coerceIn(AppSettings.READER_FONT_SIZE_RANGE)
@@ -109,7 +114,11 @@ class PlayerViewModel(
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as StoryStreamApplication).container
-                PlayerViewModel(container.streamingTtsEngine, container.settingsRepository)
+                PlayerViewModel(
+                    container.streamingTtsEngine,
+                    container.settingsRepository,
+                    container.bookPlaybackCoordinator,
+                )
             }
         }
     }

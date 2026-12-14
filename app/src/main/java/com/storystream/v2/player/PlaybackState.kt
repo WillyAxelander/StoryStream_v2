@@ -21,9 +21,25 @@ data class PlaybackState(
     val errorMessage: String? = null,
     /** Where explicit jumps came from, oldest first; the last entry is undone first. */
     val jumpHistory: List<Int> = emptyList(),
+    /** Null, like the rest of the book fields, when the text does not come from the library. */
+    val bookId: String? = null,
+    val bookTitle: String = "",
+    val chapterId: String? = null,
+    val chapterTitle: String = "",
+    val chapterOrderIndex: Int = 0,
+    val totalChapters: Int = 0,
 ) {
     val isActive: Boolean
         get() = sessionId != null
+
+    val isBookSession: Boolean
+        get() = bookId != null
+
+    val hasPreviousChapter: Boolean
+        get() = isBookSession && chapterOrderIndex > 0
+
+    val hasNextChapter: Boolean
+        get() = isBookSession && chapterOrderIndex < totalChapters - 1
 
     val canUndoJump: Boolean
         get() = jumpHistory.isNotEmpty()

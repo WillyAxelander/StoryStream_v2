@@ -32,6 +32,8 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -149,6 +151,14 @@ fun PlayerScreen(
                     following = true
                     viewModel.jumpToSentence(it)
                 },
+                onPreviousChapter = {
+                    following = true
+                    viewModel.previousChapter()
+                },
+                onNextChapter = {
+                    following = true
+                    viewModel.nextChapter()
+                },
                 onAdjust = { showSettings = true },
             )
         }
@@ -176,13 +186,22 @@ private fun PlayerTopBar(state: PlaybackState, onBack: () -> Unit, onTune: () ->
         ) {
             if (state.isActive) {
                 Text(
-                    text = state.title,
+                    text = if (state.isBookSession) state.chapterTitle else state.title,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = subtitleOf(state),
+                    text = if (state.isBookSession) {
+                        stringResource(
+                            R.string.player_chapter_position,
+                            state.bookTitle,
+                            state.chapterOrderIndex + 1,
+                            state.totalChapters,
+                        )
+                    } else {
+                        subtitleOf(state)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -512,6 +531,8 @@ private fun TransportDock(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onJump: (Int) -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
     onAdjust: () -> Unit,
 ) {
     val lastIndex = state.sentences.lastIndex
@@ -555,7 +576,10 @@ private fun TransportDock(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onPrevious, enabled = state.currentIndex > 0) {
+                    IconButton(
+                        onClick = onPrevious,
+                        enabled = state.currentIndex > 0 || state.hasPreviousChapter,
+                    ) {
                         Icon(
                             Icons.Rounded.SkipPrevious,
                             stringResource(R.string.action_previous_sentence),
@@ -584,7 +608,18 @@ private fun TransportDock(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.isBookSession) {
+                        IconButton(onClick = onPreviousChapter, enabled = state.hasPreviousChapter) {
+                            Icon(
+                                Icons.Rounded.KeyboardDoubleArrowLeft,
+                                stringResource(R.string.player_previous_chapter),
+                            )
+                        }
+                    }
                     AssistChip(
                         onClick = onAdjust,
                         label = { Text(stringResource(R.string.player_speed_chip, multiplier(state.userSpeed))) },
@@ -593,6 +628,14 @@ private fun TransportDock(
                         onClick = onAdjust,
                         label = { Text(stringResource(R.string.player_font_size, fontSizeSp.roundToInt())) },
                     )
+                    if (state.isBookSession) {
+                        IconButton(onClick = onNextChapter, enabled = state.hasNextChapter) {
+                            Icon(
+                                Icons.Rounded.KeyboardDoubleArrowRight,
+                                stringResource(R.string.player_next_chapter),
+                            )
+                        }
+                    }
                 }
             }
         }

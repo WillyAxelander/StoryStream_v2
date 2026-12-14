@@ -30,6 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -37,6 +38,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -58,6 +60,7 @@ import com.storystream.v2.R
 import com.storystream.v2.data.db.BookEntity
 import com.storystream.v2.data.db.ChapterAudioStatus
 import com.storystream.v2.data.db.ChapterSummary
+import com.storystream.v2.data.generation.GenerationProgress
 import com.storystream.v2.data.storage.LiveCacheManager
 import com.storystream.v2.ui.components.ConfirmDialog
 import com.storystream.v2.ui.components.Pill
@@ -76,6 +79,7 @@ fun BookDetailScreen(
 ) {
     val book by viewModel.book.collectAsStateWithLifecycle()
     val chapters by viewModel.chapters.collectAsStateWithLifecycle()
+    val generation by viewModel.generationProgress.collectAsStateWithLifecycle()
 
     var dialog by rememberSaveable { mutableStateOf<DetailDialog?>(null) }
     var chapterToDelete by rememberSaveable { mutableStateOf<String?>(null) }
@@ -109,6 +113,8 @@ fun BookDetailScreen(
                     if (book != null) {
                         BookDetailMenu(
                             onRename = { dialog = DetailDialog.RENAME },
+                            onRestoreBookmark = viewModel::restorePreviousBookmark
+                                .takeIf { book?.previousBookmarkChapterId != null },
                             onClearFinished = viewModel::clearFinishedChaptersAudio,
                             onArchive = { dialog = DetailDialog.ARCHIVE },
                             onDelete = { dialog = DetailDialog.DELETE_BOOK },
@@ -136,14 +142,26 @@ fun BookDetailScreen(
                     book = current,
                     chapters = chapters,
                     onListen = { viewModel.playBook(onOpenPlayer) },
+                    onGenerateAll = viewModel::generateAll,
                     onClearFinished = viewModel::clearFinishedChaptersAudio,
                 )
+            }
+            generation.lastError?.let { error ->
+                item(key = "generation-error") {
+                    GenerationErrorBanner(error, onDismiss = viewModel::dismissGenerationError)
+                }
+            }
+            if (generation.isRunning && generation.bookId == bookId) {
+                item(key = "generation") {
+                    GenerationProgressCard(generation, onStop = viewModel::requestStopGeneration)
+                }
             }
             items(chapters, key = { it.id }) { chapter ->
                 ChapterRow(
                     chapter = chapter,
                     isBookmarked = chapter.id == current.bookmarkChapterId,
                     onPlay = { viewModel.playChapter(chapter.id, onOpenPlayer) },
+                    onGenerate = { viewModel.generateChapter(chapter.id) },
                     onDeleteAudio = { viewModel.deleteChapterAudio(chapter.id) },
                     onDelete = {
                         chapterToDelete = chapter.id
@@ -192,13 +210,15 @@ fun BookDetailScreen(
 @Composable
 private fun BookDetailMenu(
     onRename: () -> Unit,
+    onRestoreBookmark: (() -> Unit)?,
     onClearFinished: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val items = listOf(
+    val items = listOfNotNull(
         R.string.action_rename to onRename,
+        onRestoreBookmark?.let { R.string.book_restore_bookmark to it },
         R.string.book_clear_finished_audio to onClearFinished,
         R.string.action_archive to onArchive,
         R.string.action_delete to onDelete,
@@ -226,6 +246,7 @@ private fun BookHeaderCard(
     book: BookEntity,
     chapters: List<ChapterSummary>,
     onListen: () -> Unit,
+    onGenerateAll: () -> Unit,
     onClearFinished: () -> Unit,
 ) {
     val offline = chapters.count { it.audioStatus == ChapterAudioStatus.READY }
@@ -284,6 +305,13 @@ private fun BookHeaderCard(
                     stringResource(if (bookmarked != null) R.string.book_resume else R.string.book_listen),
                 )
             }
+            OutlinedButton(
+                onClick = onGenerateAll,
+                enabled = chapters.any { it.audioStatus != ChapterAudioStatus.READY },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.book_generate_all))
+            }
             if (hasFinishedAudio(chapters, book.bookmarkChapterId)) {
                 OutlinedButton(onClick = onClearFinished, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.book_clear_finished_audio))
@@ -294,10 +322,98 @@ private fun BookHeaderCard(
 }
 
 @Composable
+private fun GenerationProgressCard(progress: GenerationProgress, onStop: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        modifier = Modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = progress.currentChapterTitle.ifEmpty { stringResource(R.string.generation_preparing) },
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val position = stringResource(
+                R.string.generation_position,
+                progress.completedSentences,
+                progress.totalSentences,
+            )
+            val queued = progress.queuedChapterIds.size
+            val detail = when {
+                progress.isSoftStopRequested -> stringResource(R.string.generation_finishing)
+                queued > 0 -> stringResource(R.string.generation_queued, queued)
+                else -> null
+            }
+            Text(
+                text = listOfNotNull(position, detail).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            if (progress.totalSentences > 0) {
+                LinearProgressIndicator(
+                    progress = { progress.completedSentences.toFloat() / progress.totalSentences },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            if (progress.isSoftStopRequested) {
+                Button(
+                    onClick = onStop,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.error,
+                        contentColor = colors.onError,
+                    ),
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Text(stringResource(R.string.generation_abort))
+                }
+            } else {
+                OutlinedButton(onClick = onStop, modifier = Modifier.align(Alignment.End)) {
+                    Text(stringResource(R.string.generation_stop_after_chapter))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenerationErrorBanner(message: String, onDismiss: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.generation_failed, message),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) }
+        }
+    }
+}
+
+@Composable
 private fun ChapterRow(
     chapter: ChapterSummary,
     isBookmarked: Boolean,
     onPlay: () -> Unit,
+    onGenerate: () -> Unit,
     onDeleteAudio: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -351,8 +467,11 @@ private fun ChapterRow(
                 )
             }
             ChapterMenu(
+                canGenerate = chapter.audioStatus == ChapterAudioStatus.NONE ||
+                    chapter.audioStatus == ChapterAudioStatus.ERROR,
                 canDeleteAudio = chapter.hasAudio,
                 onPlay = onPlay,
+                onGenerate = onGenerate,
                 onDeleteAudio = onDeleteAudio,
                 onDelete = onDelete,
             )
@@ -386,8 +505,10 @@ private fun AudioStatusPill(status: ChapterAudioStatus) {
 
 @Composable
 private fun ChapterMenu(
+    canGenerate: Boolean,
     canDeleteAudio: Boolean,
     onPlay: () -> Unit,
+    onGenerate: () -> Unit,
     onDeleteAudio: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -404,6 +525,11 @@ private fun ChapterMenu(
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_play)) },
                 onClick = { select(onPlay) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.book_generate_offline)) },
+                enabled = canGenerate,
+                onClick = { select(onGenerate) },
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.book_delete_audio)) },

@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -656,6 +657,139 @@ class StreamingTtsEngineTest {
         assertEquals(1.1f, engine.state.value.userPitch, 0f)
         assertEquals(1.8f, adapter.speeds.last(), 0.0001f)
         assertEquals(0.99f, adapter.pitches.last(), 0.0001f)
+    }
+
+    private fun offlineFiles(count: Int): Map<Int, File> {
+        val directory = temporaryFolder.newFolder("offline")
+        return (0 until count).associateWith { index ->
+            File(directory, "sentence_$index.mp3").apply { writeBytes(byteArrayOf(1)) }
+        }
+    }
+
+    private fun TestScope.startChapter(
+        engine: StreamingTtsEngine,
+        count: Int = 3,
+        startIndex: Int = 0,
+        offline: Map<Int, File> = emptyMap(),
+        speed: Float? = null,
+    ) {
+        engine.startBookChapter(
+            "book", "Title", "chapter", "One", 0, 2, sentences.take(count), startIndex, offline, speed,
+        )
+        runCurrent()
+    }
+
+    private fun TestScope.bookEvents(engine: StreamingTtsEngine): MutableList<BookSessionEvent> {
+        val events = mutableListOf<BookSessionEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { engine.bookEvents.collect { events += it } }
+        return events
+    }
+
+    @Test
+    fun `a fully offline chapter plays without any request and keeps its files`() = runTest {
+        val engine = engine()
+        val offline = offlineFiles(3)
+        startChapter(engine, offline = offline)
+
+        assertEquals(listOf(0, 1, 2), adapter.queues.single().indices())
+        assertEquals(setOf(0, 1, 2), engine.state.value.bufferedIndices)
+        assertFalse(engine.state.value.isBuffering)
+        emit(PlaybackEvent.TransitionedTo(1))
+        emit(PlaybackEvent.TransitionedTo(2))
+        complete()
+        engine.stop()
+        runCurrent()
+
+        assertTrue(client.requests.isEmpty())
+        assertTrue(offline.values.all { it.isFile })
+    }
+
+    @Test
+    fun `a damaged offline file is streamed again but not deleted`() = runTest {
+        val engine = engine()
+        val offline = offlineFiles(1)
+        startChapter(engine, count = 1, offline = offline)
+
+        emit(PlaybackEvent.PlaybackError("bad file"))
+
+        assertTrue(offline.getValue(0).isFile)
+        engine.resume()
+        runCurrent()
+        assertEquals(listOf("Sentence 0."), client.texts)
+    }
+
+    @Test
+    fun `missing sentences of a chapter are streamed`() = runTest {
+        val engine = engine()
+        startChapter(engine, offline = offlineFiles(1))
+
+        assertEquals(listOf("sentence_0.mp3"), adapter.played)
+        assertEquals(listOf("Sentence 1."), client.texts)
+    }
+
+    @Test
+    fun `a chapter starts at the requested sentence with its own speed`() = runTest {
+        val engine = engine()
+        startChapter(engine, startIndex = 2, offline = offlineFiles(3), speed = 1.5f)
+
+        assertEquals(2, engine.state.value.currentIndex)
+        assertEquals(listOf(2), adapter.queues.single().indices())
+        assertEquals(1.8f, adapter.speeds.last(), 0.0001f)
+        assertTrue(engine.state.value.isBookSession)
+        assertTrue(engine.state.value.hasNextChapter)
+        assertFalse(engine.state.value.hasPreviousChapter)
+
+        // A change of the general speed leaves the book's speed alone, and Live text does not get it.
+        settings.settingsFlow.update { it.copy(playbackSpeed = 1.25f) }
+        runCurrent()
+        assertEquals(1.5f, engine.state.value.userSpeed, 0f)
+        start(engine)
+        assertEquals(1.25f, engine.state.value.userSpeed, 0f)
+        assertFalse(engine.state.value.isBookSession)
+    }
+
+    @Test
+    fun `reports positions on pause and stop, and the end of a chapter`() = runTest {
+        val engine = engine()
+        val events = bookEvents(engine)
+        startChapter(engine, offline = offlineFiles(3))
+
+        emit(PlaybackEvent.TransitionedTo(1))
+        engine.pause()
+        runCurrent()
+        assertEquals(BookSessionEvent.PositionMilestone("book", "chapter", 1), events.last())
+
+        engine.resume()
+        engine.stop()
+        runCurrent()
+        assertEquals(2, events.size)
+
+        events.clear()
+        startChapter(engine, startIndex = 2, offline = emptyMap(), count = 3)
+        succeed()
+        complete()
+        engine.stop()
+        runCurrent()
+
+        assertEquals(
+            listOf(
+                BookSessionEvent.PositionMilestone("book", "chapter", 2),
+                BookSessionEvent.ChapterCompleted("book", "chapter", 0),
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun `a chapter that was never heard reports no position`() = runTest {
+        val engine = engine()
+        val events = bookEvents(engine)
+        startChapter(engine)
+
+        engine.stop()
+        runCurrent()
+
+        assertTrue(events.isEmpty())
     }
 
     @Test

@@ -11,20 +11,23 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.storystream.v2.StoryStreamApplication
 import com.storystream.v2.data.db.BookEntity
+import com.storystream.v2.data.db.ChapterAudioStatus
 import com.storystream.v2.data.db.ChapterSummary
+import com.storystream.v2.data.generation.GenerationProgress
+import com.storystream.v2.data.generation.OfflineGenerationManager
 import com.storystream.v2.data.library.BookRepository
-import com.storystream.v2.player.StreamingTtsEngine
+import com.storystream.v2.player.BookPlaybackCoordinator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class BookDetailViewModel(
     private val bookId: String,
     private val bookRepository: BookRepository,
-    private val streamingTtsEngine: StreamingTtsEngine,
+    private val coordinator: BookPlaybackCoordinator,
+    private val generationManager: OfflineGenerationManager,
 ) : ViewModel() {
     val book: StateFlow<BookEntity?> = bookRepository.observeBook(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -32,33 +35,45 @@ class BookDetailViewModel(
     val chapters: StateFlow<List<ChapterSummary>> = bookRepository.observeChapters(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val generationProgress: StateFlow<GenerationProgress> = generationManager.progress
+
     var snackbarMessage by mutableStateOf<String?>(null)
         private set
 
     private var playJob: Job? = null
 
-    /** Plays the bookmarked chapter from its start, or the first chapter. */
-    fun playBook(onOpenedPlayer: () -> Unit) = play(onOpenedPlayer) {
-        val bookmarkId = bookRepository.observeBook(bookId).first()?.bookmarkChapterId
-        startChapter(bookRepository.observeChapters(bookId).first(), bookmarkId)?.id
-    }
+    /** Resumes at the bookmark, or starts the book. */
+    fun playBook(onOpenedPlayer: () -> Unit) = play(onOpenedPlayer) { coordinator.playBook(bookId) }
 
-    fun playChapter(chapterId: String, onOpenedPlayer: () -> Unit) = play(onOpenedPlayer) { chapterId }
+    fun playChapter(chapterId: String, onOpenedPlayer: () -> Unit) =
+        play(onOpenedPlayer) { coordinator.playChapter(bookId, chapterId) }
 
     /** The latest request wins, so a quick second tap cannot be overtaken by the first. */
-    private fun play(onOpenedPlayer: () -> Unit, chapterId: suspend () -> String?) {
+    private fun play(onOpenedPlayer: () -> Unit, start: suspend () -> Boolean) {
         playJob?.cancel()
         playJob = viewModelScope.launch {
-            val chapter = chapterId()?.let { bookRepository.getChapter(it) } ?: return@launch
-            val text = chapter.cleanedText ?: chapter.rawText
-            if (text.isBlank()) {
-                snackbarMessage = "This chapter has no text to read."
-                return@launch
+            if (start()) onOpenedPlayer() else snackbarMessage = "This chapter has no text to read."
+        }
+    }
+
+    fun generateAll() {
+        val missing = chapters.value.filter { it.audioStatus != ChapterAudioStatus.READY }.map { it.id }
+        generationManager.enqueueChapters(bookId, missing)
+    }
+
+    fun generateChapter(chapterId: String) = generationManager.enqueueChapters(bookId, listOf(chapterId))
+
+    fun requestStopGeneration() = generationManager.requestStop()
+
+    fun dismissGenerationError() = generationManager.clearError()
+
+    fun restorePreviousBookmark() {
+        viewModelScope.launch {
+            snackbarMessage = if (coordinator.restorePreviousBookmark(bookId)) {
+                "Previous bookmark restored"
+            } else {
+                "There is no previous bookmark to restore"
             }
-            val bookTitle = bookRepository.observeBook(bookId).first()?.title
-            val title = listOfNotNull(chapter.title, bookTitle).joinToString(" · ")
-            streamingTtsEngine.startSession(title, text)
-            onOpenedPlayer()
         }
     }
 
@@ -71,7 +86,10 @@ class BookDetailViewModel(
     }
 
     fun deleteChapterAudio(chapterId: String) {
-        viewModelScope.launch { bookRepository.deleteChapterAudio(bookId, chapterId) }
+        viewModelScope.launch {
+            generationManager.cancelChapter(chapterId).join()
+            bookRepository.deleteChapterAudio(bookId, chapterId)
+        }
     }
 
     fun clearFinishedChaptersAudio() {
@@ -86,11 +104,17 @@ class BookDetailViewModel(
     }
 
     fun deleteChapter(chapterId: String) {
-        viewModelScope.launch { bookRepository.deleteChapter(bookId, chapterId) }
+        viewModelScope.launch {
+            coordinator.stopIfPlaying(bookId, chapterId)
+            generationManager.cancelChapter(chapterId).join()
+            bookRepository.deleteChapter(bookId, chapterId)
+        }
     }
 
     fun archiveBook(onDone: () -> Unit) {
         viewModelScope.launch {
+            coordinator.stopIfPlaying(bookId)
+            generationManager.cancelBook(bookId).join()
             bookRepository.archiveBook(bookId)
             onDone()
         }
@@ -98,6 +122,8 @@ class BookDetailViewModel(
 
     fun deleteBook(onDone: () -> Unit) {
         viewModelScope.launch {
+            coordinator.stopIfPlaying(bookId)
+            generationManager.cancelBook(bookId).join()
             bookRepository.deleteBook(bookId)
             onDone()
         }
@@ -107,7 +133,12 @@ class BookDetailViewModel(
         fun factory(bookId: String): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as StoryStreamApplication).container
-                BookDetailViewModel(bookId, container.bookRepository, container.streamingTtsEngine)
+                BookDetailViewModel(
+                    bookId,
+                    container.bookRepository,
+                    container.bookPlaybackCoordinator,
+                    container.offlineGenerationManager,
+                )
             }
         }
     }

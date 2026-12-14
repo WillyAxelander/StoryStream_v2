@@ -54,6 +54,14 @@ interface ChapterDao {
     )
     suspend fun resetAudioMetadata(chapterIds: List<String>, updatedAt: Long)
 
+    @Query(
+        """
+        UPDATE chapters SET audioStatus = 'NONE', audioSentenceCount = 0, audioSizeBytes = 0
+        WHERE audioStatus IN ('QUEUED', 'GENERATING')
+        """,
+    )
+    suspend fun resetInterruptedGeneration()
+
     @Query("DELETE FROM chapters WHERE id = :chapterId")
     suspend fun deleteChapter(chapterId: String)
 

@@ -71,6 +71,23 @@
     <string name="audio_status_offline">Offline</string>
     <string name="audio_status_error">Error</string>
 
+    <string name="book_generate_all">Generate All</string>
+    <string name="book_generate_offline">Generate Offline</string>
+    <string name="book_restore_bookmark">Restore previous bookmark</string>
+
+    <string name="generation_channel_name">Offline audio generation</string>
+    <string name="generation_preparing">Preparing offline audio…</string>
+    <string name="generation_position">Sentence %1$d of %2$d</string>
+    <string name="generation_queued">%1$d queued</string>
+    <string name="generation_finishing">Finishing current chapter…</string>
+    <string name="generation_stop_after_chapter">Stop after chapter</string>
+    <string name="generation_abort">Abort now</string>
+    <string name="generation_failed">Audio generation stopped: %1$s</string>
+
+    <string name="player_previous_chapter">Previous chapter</string>
+    <string name="player_next_chapter">Next chapter</string>
+    <string name="player_chapter_position">%1$s · Ch. %2$d/%3$d</string>
+
     <string name="live_heading">Listen to anything</string>
     <string name="live_quick_read_title">Quick Read</string>
     <string name="live_input_placeholder">Paste or type something to hear it read aloud</string>

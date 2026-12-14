@@ -12,6 +12,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.storystream.v2.StoryStreamApplication
 import com.storystream.v2.data.db.BookSummary
+import com.storystream.v2.data.generation.OfflineGenerationManager
+import com.storystream.v2.player.BookPlaybackCoordinator
 import com.storystream.v2.data.library.BookRepository
 import com.storystream.v2.data.library.LibrarySortOrder
 import com.storystream.v2.domain.importer.BookFileImporter
@@ -31,6 +33,8 @@ import kotlinx.coroutines.launch
 class LibraryViewModel(
     private val bookRepository: BookRepository,
     private val bookFileImporter: BookFileImporter,
+    private val coordinator: BookPlaybackCoordinator,
+    private val generationManager: OfflineGenerationManager,
 ) : ViewModel() {
     private val _sortOrder = MutableStateFlow(LibrarySortOrder.LAST_UPDATED)
     val sortOrder: StateFlow<LibrarySortOrder> = _sortOrder.asStateFlow()
@@ -88,18 +92,35 @@ class LibraryViewModel(
     }
 
     fun archiveBook(bookId: String) {
-        viewModelScope.launch { bookRepository.archiveBook(bookId) }
+        viewModelScope.launch {
+            release(bookId)
+            bookRepository.archiveBook(bookId)
+        }
     }
 
     fun deleteBook(bookId: String) {
-        viewModelScope.launch { bookRepository.deleteBook(bookId) }
+        viewModelScope.launch {
+            release(bookId)
+            bookRepository.deleteBook(bookId)
+        }
+    }
+
+    /** Stops playback and generation of a book before its files are removed. */
+    private suspend fun release(bookId: String) {
+        coordinator.stopIfPlaying(bookId)
+        generationManager.cancelBook(bookId).join()
     }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as StoryStreamApplication).container
-                LibraryViewModel(container.bookRepository, container.bookFileImporter)
+                LibraryViewModel(
+                    container.bookRepository,
+                    container.bookFileImporter,
+                    container.bookPlaybackCoordinator,
+                    container.offlineGenerationManager,
+                )
             }
         }
     }

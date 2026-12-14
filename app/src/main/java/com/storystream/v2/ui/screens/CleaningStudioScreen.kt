@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -57,6 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +79,7 @@ private val CONTENT_WIDTH = 640.dp
 fun CleaningStudioScreen(
     bookId: String,
     onBack: () -> Unit,
+    onOpenPronunciation: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CleaningStudioViewModel = viewModel(factory = CleaningStudioViewModel.factory(bookId)),
 ) {
@@ -85,6 +88,7 @@ fun CleaningStudioScreen(
     val selectedChapterId by viewModel.selectedChapterId.collectAsStateWithLifecycle()
     val config by viewModel.config.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
+    val activeRuleCount by viewModel.activeRuleCount.collectAsStateWithLifecycle()
 
     var rulesExpanded by rememberSaveable { mutableStateOf(false) }
     var pickingChapter by rememberSaveable { mutableStateOf(false) }
@@ -180,6 +184,9 @@ fun CleaningStudioScreen(
                     onToggleRule = viewModel::toggleRule,
                     onReset = viewModel::resetRulesToDefaults,
                 )
+            }
+            item(key = "pronunciation") {
+                PronunciationCard(activeRuleCount, onClick = onOpenPronunciation)
             }
             item(key = "preview") {
                 PreviewCard(
@@ -417,6 +424,28 @@ private fun RulesCard(
                     Text(stringResource(R.string.player_reset_defaults))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PronunciationCard(activeRules: Int, onClick: () -> Unit) {
+    StudioCard {
+        Row(
+            modifier = Modifier
+                .clickable(onClick = onClick)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.pronunciation_title), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = pluralStringResource(R.plurals.active_rules, activeRules, activeRules),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
         }
     }
 }

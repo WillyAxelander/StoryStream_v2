@@ -16,6 +16,9 @@ import com.storystream.v2.data.db.ChapterSummary
 import com.storystream.v2.data.generation.GenerationProgress
 import com.storystream.v2.data.generation.OfflineGenerationManager
 import com.storystream.v2.data.library.BookRepository
+import com.storystream.v2.domain.importer.ImportedChapter
+import com.storystream.v2.domain.splitter.RegexChapterSplitter
+import com.storystream.v2.domain.splitter.SplitChapterPreview
 import com.storystream.v2.player.BookPlaybackCoordinator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,12 +26,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** The chapter being split, with the text as it is read now. */
+data class SplitTarget(val chapterId: String, val title: String, val text: String)
+
 class BookDetailViewModel(
     private val bookId: String,
     private val bookRepository: BookRepository,
     private val coordinator: BookPlaybackCoordinator,
     private val generationManager: OfflineGenerationManager,
+    val chapterSplitter: RegexChapterSplitter,
 ) : ViewModel() {
+    var splitTarget by mutableStateOf<SplitTarget?>(null)
+        private set
+
     val book: StateFlow<BookEntity?> = bookRepository.observeBook(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -109,6 +119,33 @@ class BookDetailViewModel(
         }
     }
 
+    fun openSplit(chapterId: String) {
+        viewModelScope.launch {
+            val chapter = bookRepository.getChapter(chapterId) ?: return@launch
+            splitTarget = SplitTarget(chapter.id, chapter.title, chapter.cleanedText ?: chapter.rawText)
+        }
+    }
+
+    fun closeSplit() {
+        splitTarget = null
+    }
+
+    fun splitChapter(parts: List<SplitChapterPreview>) {
+        // Clearing the target first makes a second tap do nothing.
+        val chapterId = splitTarget?.chapterId ?: return
+        splitTarget = null
+        viewModelScope.launch {
+            coordinator.stopIfPlaying(bookId, chapterId)
+            generationManager.cancelChapter(chapterId).join()
+            val count = bookRepository.splitChapter(
+                bookId,
+                chapterId,
+                parts.map { ImportedChapter(it.title, it.body) },
+            )
+            snackbarMessage = if (count > 0) "Split into $count chapters" else "The chapter could not be split"
+        }
+    }
+
     fun deleteChapter(chapterId: String) {
         viewModelScope.launch {
             coordinator.stopIfPlaying(bookId, chapterId)
@@ -144,6 +181,7 @@ class BookDetailViewModel(
                     container.bookRepository,
                     container.bookPlaybackCoordinator,
                     container.offlineGenerationManager,
+                    RegexChapterSplitter(container.sentenceSplitter),
                 )
             }
         }

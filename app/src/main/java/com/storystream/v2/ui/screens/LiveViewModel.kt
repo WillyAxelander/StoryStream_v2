@@ -8,17 +8,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.storystream.v2.StoryStreamApplication
+import com.storystream.v2.domain.cleaning.PronunciationApplier
+import com.storystream.v2.domain.cleaning.PronunciationRule
 import com.storystream.v2.domain.text.QuickTextCleaner
 import com.storystream.v2.player.PlaybackState
 import com.storystream.v2.player.StreamingTtsEngine
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 class LiveViewModel(
     private val engine: StreamingTtsEngine,
     private val savedState: SavedStateHandle,
+    private val globalRules: suspend () -> List<PronunciationRule>,
 ) : ViewModel() {
     val playback: StateFlow<PlaybackState> = engine.state
 
@@ -37,7 +42,15 @@ class LiveViewModel(
         save(KEY_TEXT, value)
     }
 
-    fun onClean() = onTextChange(QuickTextCleaner.clean(text))
+    /** Tidies the box and applies the global pronunciation rules, so the result is there to see. */
+    fun onClean() {
+        val source = text
+        viewModelScope.launch {
+            val cleaned = PronunciationApplier.apply(QuickTextCleaner.clean(source), globalRules())
+            // Typing since the tap wins.
+            if (text == source) onTextChange(cleaned)
+        }
+    }
 
     /** Pauses or resumes, or starts reading if the box holds new text. */
     fun onPlayPause() {
@@ -77,7 +90,9 @@ class LiveViewModel(
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as StoryStreamApplication).container
-                LiveViewModel(container.streamingTtsEngine, createSavedStateHandle())
+                LiveViewModel(container.streamingTtsEngine, createSavedStateHandle()) {
+                    container.pronunciationRepository.getEnabledRules()
+                }
             }
         }
     }

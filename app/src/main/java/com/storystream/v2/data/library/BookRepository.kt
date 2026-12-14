@@ -13,6 +13,7 @@ import com.storystream.v2.data.storage.BookAudioStorage
 import com.storystream.v2.domain.cleaning.CleaningConfig
 import com.storystream.v2.domain.cleaning.TextCleaningPipeline
 import com.storystream.v2.domain.importer.ImportedBook
+import com.storystream.v2.domain.importer.ImportedChapter
 import com.storystream.v2.domain.text.SentenceSplitter
 import com.storystream.v2.player.BookPlaybackStore
 import java.util.UUID
@@ -40,6 +41,7 @@ class BookRepository(
 ) : GenerationBookStore, BookPlaybackStore {
     private val bookDao = database.bookDao()
     private val chapterDao = database.chapterDao()
+    private val pronunciationRuleDao = database.pronunciationRuleDao()
 
     fun observeBooks(includeArchived: Boolean, sortOrder: LibrarySortOrder): Flow<List<BookSummary>> =
         when (sortOrder) {
@@ -158,6 +160,7 @@ class BookRepository(
         database.withTransaction {
             val now = now()
             chapterDao.deleteChaptersForBook(bookId)
+            pronunciationRuleDao.deleteForBook(bookId)
             bookDao.updateBookmark(bookId, null, 0, null, 0, now)
             bookDao.updateArchived(bookId, true, now)
         }
@@ -165,9 +168,65 @@ class BookRepository(
     }
 
     suspend fun deleteBook(bookId: String): Unit = withContext(ioDispatcher) {
-        bookDao.deleteBook(bookId)
+        database.withTransaction {
+            pronunciationRuleDao.deleteForBook(bookId)
+            bookDao.deleteBook(bookId)
+        }
         audioStorage.deleteBookAudio(bookId)
     }
+
+    /**
+     * Replaces a chapter with [parts], in its place. Only that chapter's audio is deleted. A bookmark
+     * on it moves to the start of the first part. Parts of a hand-edited chapter stay protected from
+     * batch cleaning. Returns how many chapters were created: 0 if there are fewer than two parts
+     * or the chapter is gone.
+     */
+    suspend fun splitChapter(bookId: String, chapterId: String, parts: List<ImportedChapter>): Int =
+        withContext(ioDispatcher) {
+            if (parts.size < 2) return@withContext 0
+            val created = database.withTransaction {
+                val chapters = chapterDao.getChapterSummaries(bookId)
+                val position = chapters.indexOfFirst { it.id == chapterId }
+                if (position < 0) return@withTransaction 0
+
+                val isManuallyEdited = chapters[position].isManuallyEdited
+                val now = now()
+                val replacements = parts.mapIndexed { offset, part ->
+                    val chapter = newChapter(bookId, position + offset, part.title, part.rawText, now)
+                    if (isManuallyEdited) {
+                        chapter.copy(cleanedText = part.rawText, isManuallyEdited = true)
+                    } else {
+                        chapter
+                    }
+                }
+                chapterDao.deleteChapter(chapterId)
+                chapters.filterNot { it.id == chapterId }.forEachIndexed { index, chapter ->
+                    val order = if (index < position) index else index + replacements.size
+                    if (chapter.orderIndex != order) chapterDao.updateOrderIndex(chapter.id, order)
+                }
+                chapterDao.insertChapters(replacements)
+
+                val book = bookDao.getBook(bookId)
+                val currentSplit = book?.bookmarkChapterId == chapterId
+                val previousSplit = book?.previousBookmarkChapterId == chapterId
+                if (book != null && (currentSplit || previousSplit)) {
+                    val first = replacements.first().id
+                    bookDao.updateBookmark(
+                        bookId = bookId,
+                        chapterId = if (currentSplit) first else book.bookmarkChapterId,
+                        sentenceIndex = if (currentSplit) 0 else book.bookmarkSentenceIndex,
+                        prevChapterId = if (previousSplit) first else book.previousBookmarkChapterId,
+                        prevSentenceIndex = if (previousSplit) 0 else book.previousBookmarkSentenceIndex,
+                        updatedAt = now,
+                    )
+                } else {
+                    bookDao.touch(bookId, now)
+                }
+                replacements.size
+            }
+            if (created > 0) audioStorage.deleteChapterAudio(bookId, chapterId)
+            created
+        }
 
     /** Keeps the chapter's text. */
     suspend fun deleteChapterAudio(bookId: String, chapterId: String): Unit = withContext(ioDispatcher) {

@@ -9,10 +9,10 @@ class TextCleaningPipeline {
     fun clean(rawText: String, config: CleaningConfig = CleaningConfig()): String {
         val normalized = rawText.replace("\r\n", "\n").replace('\r', '\n')
         val trimmed = trimLines(normalized, config.trimStartLines, config.trimEndLines)
-        return CleaningRuleId.entries
+        val cleaned = CleaningRuleId.entries
             .filter { it in config.enabledRules }
             .fold(trimmed) { text, rule -> apply(rule, text) }
-            .trim()
+        return PronunciationApplier.apply(cleaned, config.pronunciationRules).trim()
     }
 
     private fun trimLines(text: String, start: Int, end: Int): String {

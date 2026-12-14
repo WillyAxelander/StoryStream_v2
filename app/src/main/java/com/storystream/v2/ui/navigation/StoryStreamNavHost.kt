@@ -15,6 +15,7 @@ import com.storystream.v2.ui.screens.CleaningStudioScreen
 import com.storystream.v2.ui.screens.LibraryScreen
 import com.storystream.v2.ui.screens.LiveScreen
 import com.storystream.v2.ui.screens.PlayerScreen
+import com.storystream.v2.ui.screens.PronunciationScreen
 import com.storystream.v2.ui.screens.SettingsScreen
 
 private const val SETTINGS_ROUTE = "settings"
@@ -24,6 +25,8 @@ private const val BOOK_ROUTE = "book/{$BOOK_ID_ARG}"
 private const val CHAPTER_ID_ARG = "chapterId"
 private const val CLEANING_STUDIO_ROUTE = "$BOOK_ROUTE/clean"
 private const val CHAPTER_EDITOR_ROUTE = "$BOOK_ROUTE/chapter/{$CHAPTER_ID_ARG}/edit"
+private const val PRONUNCIATION_ROUTE = "pronunciation"
+private const val BOOK_PRONUNCIATION_ROUTE = "$BOOK_ROUTE/pronunciation"
 
 @Composable
 fun StoryStreamNavHost(
@@ -64,6 +67,20 @@ fun StoryStreamNavHost(
             CleaningStudioScreen(
                 bookId = bookId,
                 onBack = { navController.popBackStack(CLEANING_STUDIO_ROUTE, inclusive = true) },
+                onOpenPronunciation = { navController.navigateToBookPronunciation(bookId) },
+            )
+        }
+        composable(PRONUNCIATION_ROUTE) {
+            PronunciationScreen(
+                bookId = null,
+                onBack = { navController.popBackStack(PRONUNCIATION_ROUTE, inclusive = true) },
+            )
+        }
+        composable(BOOK_PRONUNCIATION_ROUTE) { entry ->
+            val bookId = entry.arguments?.getString(BOOK_ID_ARG) ?: return@composable
+            PronunciationScreen(
+                bookId = bookId,
+                onBack = { navController.popBackStack(BOOK_PRONUNCIATION_ROUTE, inclusive = true) },
             )
         }
         composable(CHAPTER_EDITOR_ROUTE) { entry ->
@@ -90,7 +107,10 @@ fun StoryStreamNavHost(
         }
         composable(SETTINGS_ROUTE) {
             // popBackStack on the entry's own route ignores a second tap during the exit animation.
-            SettingsScreen(onBack = { navController.popBackStack(SETTINGS_ROUTE, inclusive = true) })
+            SettingsScreen(
+                onBack = { navController.popBackStack(SETTINGS_ROUTE, inclusive = true) },
+                onOpenPronunciation = navController::navigateToPronunciation,
+            )
         }
     }
 }
@@ -117,6 +137,14 @@ fun NavHostController.navigateToChapterEditor(bookId: String, chapterId: String)
 
 fun NavHostController.navigateToSettings() {
     navigate(SETTINGS_ROUTE) { launchSingleTop = true }
+}
+
+fun NavHostController.navigateToPronunciation() {
+    navigate(PRONUNCIATION_ROUTE) { launchSingleTop = true }
+}
+
+fun NavHostController.navigateToBookPronunciation(bookId: String) {
+    navigate("book/$bookId/pronunciation") { launchSingleTop = true }
 }
 
 fun NavHostController.navigateToPlayer() {

@@ -17,4 +17,6 @@ data class CleaningConfig(
     val enabledRules: Set<CleaningRuleId> = CleaningRuleId.entries.filter { it.defaultEnabled }.toSet(),
     val trimStartLines: Int = 0,
     val trimEndLines: Int = 0,
+    /** Run after the cleaning rules, in list order. */
+    val pronunciationRules: List<PronunciationRule> = emptyList(),
 )

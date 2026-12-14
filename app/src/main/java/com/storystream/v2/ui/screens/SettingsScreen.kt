@@ -2,6 +2,7 @@ package com.storystream.v2.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -70,6 +72,7 @@ import com.storystream.v2.ui.theme.statusColors
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenPronunciation: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
 ) {
@@ -108,7 +111,7 @@ fun SettingsScreen(
         ) {
             ServerCard(viewModel, connection)
             AppearanceCard(settings.themeMode, viewModel::setThemeMode)
-            PlaybackCard(settings.autoBookmark, viewModel::setAutoBookmark)
+            PlaybackCard(settings.autoBookmark, viewModel::setAutoBookmark, onOpenPronunciation)
             StorageCard(libraryAudioBytes, viewModel.cacheSizeBytes, viewModel::clearCache)
         }
     }
@@ -274,7 +277,11 @@ private fun AppearanceCard(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
 }
 
 @Composable
-private fun PlaybackCard(autoBookmark: Boolean, onAutoBookmarkChange: (Boolean) -> Unit) {
+private fun PlaybackCard(
+    autoBookmark: Boolean,
+    onAutoBookmarkChange: (Boolean) -> Unit,
+    onOpenPronunciation: () -> Unit,
+) {
     SettingsCard(Icons.Outlined.PlayCircle, stringResource(R.string.settings_playback_title)) {
         Row(
             modifier = Modifier.toggleable(
@@ -298,6 +305,27 @@ private fun PlaybackCard(autoBookmark: Boolean, onAutoBookmarkChange: (Boolean) 
             }
             // The whole row is the toggle target.
             Switch(checked = autoBookmark, onCheckedChange = null)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onOpenPronunciation)
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.pronunciation_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.settings_pronunciation_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
         }
     }
 }

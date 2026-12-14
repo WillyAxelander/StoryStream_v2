@@ -51,9 +51,29 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `pronunciation_rules` (`id` TEXT NOT NULL, `bookId` TEXT, " +
+                "`pattern` TEXT NOT NULL, `replacement` TEXT NOT NULL, `isRegex` INTEGER NOT NULL, " +
+                "`ignoreCase` INTEGER NOT NULL, `wholeWord` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_pronunciation_rules_bookId` ON `pronunciation_rules` (`bookId`)",
+        )
+    }
+}
+
 @Database(
-    entities = [BookEntity::class, ChapterEntity::class, SiteProfileEntity::class, BrowserEntryEntity::class],
-    version = 3,
+    entities = [
+        BookEntity::class,
+        ChapterEntity::class,
+        SiteProfileEntity::class,
+        BrowserEntryEntity::class,
+        PronunciationRuleEntity::class,
+    ],
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(RoomTypeConverters::class)
@@ -66,12 +86,14 @@ abstract class StoryStreamDatabase : RoomDatabase() {
 
     abstract fun browserEntryDao(): BrowserEntryDao
 
+    abstract fun pronunciationRuleDao(): PronunciationRuleDao
+
     companion object {
         private const val NAME = "storystream.db"
 
         fun build(context: Context): StoryStreamDatabase =
             Room.databaseBuilder(context.applicationContext, StoryStreamDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

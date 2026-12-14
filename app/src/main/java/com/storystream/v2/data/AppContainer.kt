@@ -6,6 +6,7 @@ import com.storystream.v2.data.db.StoryStreamDatabase
 import com.storystream.v2.data.generation.AndroidGenerationForegroundController
 import com.storystream.v2.data.generation.OfflineGenerationManager
 import com.storystream.v2.data.library.BookRepository
+import com.storystream.v2.data.pronunciation.PronunciationRepository
 import com.storystream.v2.data.settings.DataStoreSettingsRepository
 import com.storystream.v2.data.settings.SettingsRepository
 import com.storystream.v2.data.storage.BookAudioStorage
@@ -91,6 +92,7 @@ class AppContainer(context: Context) {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         )
     }
+    val pronunciationRepository by lazy { PronunciationRepository(database.pronunciationRuleDao()) }
     val siteProfileRepository by lazy { SiteProfileRepository(database.siteProfileDao()) }
     val browserHistoryRepository by lazy { BrowserHistoryRepository(database.browserEntryDao()) }
     val webBridgeParser = WebBridgeParser(json)

@@ -250,4 +250,45 @@
     <string name="editor_reset_title">Reset to raw text?</string>
     <string name="editor_reset_body">Cleaning and manual edits to this chapter will be undone. If its sentences change, its offline audio is deleted.</string>
     <string name="editor_reset">Reset</string>
+
+    <string name="pronunciation_title">Pronunciation Dictionary</string>
+    <string name="pronunciation_add">Add Rule</string>
+    <string name="pronunciation_edit">Edit Rule</string>
+    <string name="pronunciation_empty">No rules yet. Add one to change how a name or term is read, or to strip a tag.</string>
+    <string name="pronunciation_delete_title">Delete rule?</string>
+    <string name="pronunciation_removes">(remove)</string>
+    <string name="pronunciation_scope_global">Global</string>
+    <string name="pronunciation_scope_book">This book</string>
+    <string name="pronunciation_flag_regex">Regex</string>
+    <string name="pronunciation_flag_exact">Exact</string>
+    <string name="pronunciation_find">Find</string>
+    <string name="pronunciation_replace">Replace with (leave blank to remove)</string>
+    <string name="pronunciation_ignore_case">Case-insensitive</string>
+    <string name="pronunciation_whole_word">Whole word</string>
+    <string name="pronunciation_regex">Regular expression</string>
+    <string name="pronunciation_sample">Test with (optional)</string>
+    <string name="pronunciation_preview">Result: %1$s</string>
+    <string name="pronunciation_preview_hint">Type sample text to preview</string>
+    <string name="settings_pronunciation_body">Words to replace or remove in every book</string>
+    <plurals name="active_rules">
+        <item quantity="one">%1$d active rule</item>
+        <item quantity="other">%1$d active rules</item>
+    </plurals>
+
+    <string name="book_split_chapter">Split chapter</string>
+    <string name="split_title">Split chapter</string>
+    <string name="split_preset_chapter">Chapter N</string>
+    <string name="split_preset_part">Part / Book</string>
+    <string name="split_preset_prologue">Prologue + Ch.</string>
+    <string name="split_preset_heading"># Heading</string>
+    <string name="split_pattern">Regex pattern</string>
+    <string name="split_nothing">Nothing to split: fewer than two chapters found</string>
+    <plurals name="split_into">
+        <item quantity="one">Splits into %1$d chapter</item>
+        <item quantity="other">Splits into %1$d chapters</item>
+    </plurals>
+    <plurals name="split_confirm">
+        <item quantity="one">Split into %1$d Chapter</item>
+        <item quantity="other">Split into %1$d Chapters</item>
+    </plurals>
 </resources>

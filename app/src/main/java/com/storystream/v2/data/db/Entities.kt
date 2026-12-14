@@ -81,6 +81,21 @@ data class BrowserEntryEntity(
     val lastVisitedAt: Long,
 )
 
+/** A find-and-replace substitution. A null [bookId] applies it to every book. */
+@Entity(tableName = "pronunciation_rules", indices = [Index("bookId")])
+data class PronunciationRuleEntity(
+    @PrimaryKey val id: String,
+    val bookId: String? = null,
+    val pattern: String,
+    /** Empty removes the matched text. */
+    val replacement: String,
+    val isRegex: Boolean = false,
+    val ignoreCase: Boolean = true,
+    val wholeWord: Boolean = true,
+    val isEnabled: Boolean = true,
+    val createdAt: Long,
+)
+
 /** A book as listed on the home screen. Carries no chapter text. */
 data class BookSummary(
     val id: String,

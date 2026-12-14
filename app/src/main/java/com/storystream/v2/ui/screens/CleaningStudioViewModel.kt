@@ -14,6 +14,7 @@ import com.storystream.v2.data.db.BookEntity
 import com.storystream.v2.data.db.ChapterSummary
 import com.storystream.v2.data.library.BookRepository
 import com.storystream.v2.data.library.CleanBookResult
+import com.storystream.v2.data.pronunciation.PronunciationRepository
 import com.storystream.v2.domain.cleaning.CleaningConfig
 import com.storystream.v2.domain.cleaning.CleaningRuleId
 import com.storystream.v2.domain.cleaning.TextCleaningPipeline
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -50,6 +52,7 @@ class CleaningStudioViewModel(
     private val bookRepository: BookRepository,
     private val cleaningPipeline: TextCleaningPipeline,
     private val sentenceSplitter: SentenceSplitter,
+    private val pronunciationRepository: PronunciationRepository,
     /** Stops whatever is using the book's audio, before cleaning can delete it. */
     private val beforeApply: suspend () -> Unit = {},
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -70,8 +73,19 @@ class CleaningStudioViewModel(
         id?.let { bookRepository.getChapter(it) }?.rawText
     }
 
+    /** The global and per-book substitutions that are switched on. */
+    private val pronunciationRules = pronunciationRepository.observeRulesForBook(bookId)
+        .map { rules -> rules.filter { it.isEnabled } }
+
+    val activeRuleCount: StateFlow<Int> = pronunciationRules
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     /** Null until there is a sample chapter. */
-    val preview: StateFlow<CleaningPreview?> = combine(sampleRawText, _config) { raw, config -> raw to config }
+    val preview: StateFlow<CleaningPreview?> =
+        combine(sampleRawText, _config, pronunciationRules) { raw, config, rules ->
+            raw to config.copy(pronunciationRules = rules)
+        }
         .mapLatest { (raw, config) ->
             if (raw == null) return@mapLatest null
             withContext(computeDispatcher) {
@@ -136,7 +150,13 @@ class CleaningStudioViewModel(
                 // Leaving the screen must not stop this between the database and the audio files.
                 val result = withContext(NonCancellable) {
                     beforeApply()
-                    bookRepository.applyCleaningToBook(bookId, appliedConfig, overwrite)
+                    // Read afresh, so an early tap cannot apply before the rules have loaded.
+                    val rules = pronunciationRepository.getEnabledRules(bookId)
+                    bookRepository.applyCleaningToBook(
+                        bookId,
+                        appliedConfig.copy(pronunciationRules = rules),
+                        overwrite,
+                    )
                 }
                 snackbarMessage = applyResultMessage(result)
                 onApplied(result)
@@ -173,6 +193,7 @@ class CleaningStudioViewModel(
                     bookRepository = container.bookRepository,
                     cleaningPipeline = container.textCleaningPipeline,
                     sentenceSplitter = container.sentenceSplitter,
+                    pronunciationRepository = container.pronunciationRepository,
                     beforeApply = {
                         // Both are confined to the main thread.
                         withContext(Dispatchers.Main.immediate) {

@@ -168,6 +168,7 @@ fun BookDetailScreen(
                     onEdit = { onEditChapter(chapter.id) },
                     onGenerate = { viewModel.generateChapter(chapter.id) },
                     onDeleteAudio = { viewModel.deleteChapterAudio(chapter.id) },
+                    onSplit = { viewModel.openSplit(chapter.id) },
                     onDelete = {
                         chapterToDelete = chapter.id
                         dialog = DetailDialog.DELETE_CHAPTER
@@ -175,6 +176,15 @@ fun BookDetailScreen(
                 )
             }
         }
+    }
+
+    viewModel.splitTarget?.let { target ->
+        SplitChapterDialog(
+            target = target,
+            splitter = viewModel.chapterSplitter,
+            onConfirm = viewModel::splitChapter,
+            onDismiss = viewModel::closeSplit,
+        )
     }
 
     val current = book ?: return
@@ -433,6 +443,7 @@ private fun ChapterRow(
     onEdit: () -> Unit,
     onGenerate: () -> Unit,
     onDeleteAudio: () -> Unit,
+    onSplit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Surface(
@@ -495,6 +506,7 @@ private fun ChapterRow(
                 onEdit = onEdit,
                 onGenerate = onGenerate,
                 onDeleteAudio = onDeleteAudio,
+                onSplit = onSplit,
                 onDelete = onDelete,
             )
         }
@@ -533,6 +545,7 @@ private fun ChapterMenu(
     onEdit: () -> Unit,
     onGenerate: () -> Unit,
     onDeleteAudio: () -> Unit,
+    onSplit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -562,6 +575,10 @@ private fun ChapterMenu(
                 text = { Text(stringResource(R.string.book_delete_audio)) },
                 enabled = canDeleteAudio,
                 onClick = { select(onDeleteAudio) },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.book_split_chapter)) },
+                onClick = { select(onSplit) },
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.book_delete_chapter)) },

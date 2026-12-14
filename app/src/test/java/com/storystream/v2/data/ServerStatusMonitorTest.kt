@@ -29,6 +29,13 @@ class ServerStatusMonitorTest {
 
         override suspend fun setAutoBookmark(enabled: Boolean) =
             settingsFlow.update { it.copy(autoBookmark = enabled) }
+
+        override suspend fun setPlaybackSpeed(speed: Float) = settingsFlow.update { it.copy(playbackSpeed = speed) }
+
+        override suspend fun setPlaybackPitch(pitch: Float) = settingsFlow.update { it.copy(playbackPitch = pitch) }
+
+        override suspend fun setReaderFontSizeSp(sizeSp: Float) =
+            settingsFlow.update { it.copy(readerFontSizeSp = sizeSp) }
     }
 
     /** Each check stays pending until the test answers it. */

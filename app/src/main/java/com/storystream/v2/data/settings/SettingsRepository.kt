@@ -12,4 +12,11 @@ interface SettingsRepository {
     suspend fun setThemeMode(mode: ThemeMode)
 
     suspend fun setAutoBookmark(enabled: Boolean)
+
+    /** The playback and reading values are clamped to their ranges in [AppSettings]. */
+    suspend fun setPlaybackSpeed(speed: Float)
+
+    suspend fun setPlaybackPitch(pitch: Float)
+
+    suspend fun setReaderFontSizeSp(sizeSp: Float)
 }

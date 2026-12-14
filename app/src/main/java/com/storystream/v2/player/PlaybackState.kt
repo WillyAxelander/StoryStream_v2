@@ -19,9 +19,17 @@ data class PlaybackState(
     val userSpeed: Float = 1.0f,
     val userPitch: Float = 1.0f,
     val errorMessage: String? = null,
+    /** Where explicit jumps came from, oldest first; the last entry is undone first. */
+    val jumpHistory: List<Int> = emptyList(),
 ) {
     val isActive: Boolean
         get() = sessionId != null
+
+    val canUndoJump: Boolean
+        get() = jumpHistory.isNotEmpty()
+
+    val lastJumpOrigin: Int?
+        get() = jumpHistory.lastOrNull()
 
     val currentSentence: String?
         get() = sentences.getOrNull(currentIndex)

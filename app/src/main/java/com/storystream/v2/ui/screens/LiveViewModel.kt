@@ -11,6 +11,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.storystream.v2.StoryStreamApplication
+import com.storystream.v2.domain.text.QuickTextCleaner
 import com.storystream.v2.player.PlaybackState
 import com.storystream.v2.player.StreamingTtsEngine
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,8 @@ class LiveViewModel(
         text = value
         save(KEY_TEXT, value)
     }
+
+    fun onClean() = onTextChange(QuickTextCleaner.clean(text))
 
     /** Pauses or resumes, or starts reading if the box holds new text. */
     fun onPlayPause() {

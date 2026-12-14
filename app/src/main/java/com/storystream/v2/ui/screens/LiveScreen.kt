@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,11 +24,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,11 +65,12 @@ import com.storystream.v2.ui.components.InfoCard
 /** Items in front of the sentences: the input and the sticky controls. */
 private const val ITEMS_BEFORE_SENTENCES = 2
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LiveScreen(
     modifier: Modifier = Modifier,
     onOpenSettings: () -> Unit = {},
+    onOpenPlayer: () -> Unit = {},
     viewModel: LiveViewModel = viewModel(factory = LiveViewModel.Factory),
 ) {
     val state by viewModel.playback.collectAsStateWithLifecycle()
@@ -90,7 +95,7 @@ fun LiveScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TransportControls(state, viewModel)
-                if (state.isActive) StatusCard(state)
+                if (state.isActive) StatusCard(state, onOpenPlayer)
                 state.errorMessage?.let { ErrorBanner(it, onOpenSettings) }
             }
         }
@@ -138,6 +143,7 @@ private fun FollowCurrentSentence(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickReadInput(viewModel: LiveViewModel, compact: Boolean) {
     val clipboard = LocalClipboardManager.current
@@ -159,7 +165,8 @@ private fun QuickReadInput(viewModel: LiveViewModel, compact: Boolean) {
             minLines = if (compact) 2 else 5,
             maxLines = if (compact) 3 else 10,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Wraps on narrow screens or with large system fonts.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
                     val pasted = clipboard.getText()?.text
@@ -168,6 +175,10 @@ private fun QuickReadInput(viewModel: LiveViewModel, compact: Boolean) {
             ) {
                 Icon(Icons.Outlined.ContentPaste, contentDescription = null, Modifier.size(18.dp))
                 Text(stringResource(R.string.live_paste), Modifier.padding(start = 8.dp))
+            }
+            OutlinedButton(onClick = viewModel::onClean, enabled = viewModel.text.isNotBlank()) {
+                Icon(Icons.Outlined.CleaningServices, contentDescription = null, Modifier.size(18.dp))
+                Text(stringResource(R.string.live_clean), Modifier.padding(start = 8.dp))
             }
             OutlinedButton(onClick = { viewModel.onTextChange(sample) }) {
                 Text(stringResource(R.string.live_sample))
@@ -211,7 +222,7 @@ private fun TransportControls(state: PlaybackState, viewModel: LiveViewModel) {
 }
 
 @Composable
-private fun StatusCard(state: PlaybackState) {
+private fun StatusCard(state: PlaybackState, onOpenPlayer: () -> Unit) {
     val status = when {
         state.errorMessage != null -> R.string.live_status_error
         state.isFinished -> R.string.live_status_finished
@@ -221,6 +232,7 @@ private fun StatusCard(state: PlaybackState) {
         else -> R.string.live_status_paused
     }
     Card(
+        onClick = onOpenPlayer,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
@@ -246,6 +258,9 @@ private fun StatusCard(state: PlaybackState) {
                 modifier = Modifier.fillMaxWidth(),
                 drawStopIndicator = {},
             )
+            TextButton(onClick = onOpenPlayer, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(R.string.action_expand_player))
+            }
         }
     }
 }

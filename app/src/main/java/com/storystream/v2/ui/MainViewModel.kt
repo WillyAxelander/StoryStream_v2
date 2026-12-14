@@ -12,7 +12,6 @@ import com.storystream.v2.data.settings.SettingsRepository
 import com.storystream.v2.domain.ServerStatus
 import com.storystream.v2.player.StreamingTtsEngine
 import com.storystream.v2.ui.components.MiniPlayerState
-import com.storystream.v2.ui.navigation.TopLevelDestination
 import com.storystream.v2.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,9 +52,6 @@ class MainViewModel(
     fun refreshServerStatus() = serverStatusMonitor.triggerRefresh()
 
     fun onMiniPlayerPlayPause() = streamingTtsEngine.togglePlayPause()
-
-    /** Where tapping the mini-player leads. Until there is a full Player, that is the Live session. */
-    fun onMiniPlayerExpand(): TopLevelDestination = TopLevelDestination.LIVE
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {

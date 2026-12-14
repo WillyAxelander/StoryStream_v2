@@ -24,8 +24,10 @@ import com.storystream.v2.ui.components.MainBottomBar
 import com.storystream.v2.ui.components.MainTopBar
 import com.storystream.v2.ui.components.MiniPlayer
 import com.storystream.v2.ui.components.MiniPlayerState
+import com.storystream.v2.ui.navigation.PLAYER_ROUTE
 import com.storystream.v2.ui.navigation.StoryStreamNavHost
 import com.storystream.v2.ui.navigation.TopLevelDestination
+import com.storystream.v2.ui.navigation.navigateToPlayer
 import com.storystream.v2.ui.navigation.navigateToSettings
 import com.storystream.v2.ui.navigation.navigateToTab
 
@@ -36,7 +38,6 @@ fun StoryStreamApp(
     modifier: Modifier = Modifier,
     onServerStatusClick: () -> Unit = {},
     onMiniPlayerPlayPause: () -> Unit = {},
-    onMiniPlayerExpand: () -> TopLevelDestination = { TopLevelDestination.LIVE },
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -63,19 +64,15 @@ fun StoryStreamApp(
         bottomBar = {
             Column {
                 AnimatedVisibility(
-                    visible = miniPlayer.visible,
+                    // The full player takes its place.
+                    visible = miniPlayer.visible && route != PLAYER_ROUTE,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
                     MiniPlayer(
                         state = miniPlayer,
                         onPlayPause = onMiniPlayerPlayPause,
-                        onExpand = {
-                            val tab = onMiniPlayerExpand()
-                            // Leave Settings first, so that it is not saved as part of a tab's stack.
-                            if (currentTab == null) navController.popBackStack()
-                            navController.navigateToTab(tab)
-                        },
+                        onExpand = navController::navigateToPlayer,
                         // Without the tab bar below, the player has to clear the system bar itself.
                         modifier = if (currentTab == null) Modifier.navigationBarsPadding() else Modifier,
                     )

@@ -37,4 +37,28 @@ class DataStoreSettingsRepositoryTest {
             repository.settingsFlow.first(),
         )
     }
+
+    @Test
+    fun `saves playback speed, pitch and reader font size`() = runTest {
+        repository.setPlaybackSpeed(1.25f)
+        repository.setPlaybackPitch(0.9f)
+        repository.setReaderFontSizeSp(22f)
+
+        assertEquals(
+            AppSettings(playbackSpeed = 1.25f, playbackPitch = 0.9f, readerFontSizeSp = 22f),
+            repository.settingsFlow.first(),
+        )
+    }
+
+    @Test
+    fun `clamps playback and reading values to their ranges`() = runTest {
+        repository.setPlaybackSpeed(9f)
+        repository.setPlaybackPitch(0.1f)
+        repository.setReaderFontSizeSp(40f)
+
+        assertEquals(
+            AppSettings(playbackSpeed = 2.5f, playbackPitch = 0.8f, readerFontSizeSp = 26f),
+            repository.settingsFlow.first(),
+        )
+    }
 }

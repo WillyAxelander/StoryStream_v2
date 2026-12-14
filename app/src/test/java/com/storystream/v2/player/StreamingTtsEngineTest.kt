@@ -16,7 +16,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -37,13 +38,19 @@ class StreamingTtsEngineTest {
     val temporaryFolder = TemporaryFolder()
 
     private class FakeSettings : SettingsRepository {
-        override val settingsFlow = flowOf(AppSettings(primaryServerUrl = "http://server"))
+        override val settingsFlow = MutableStateFlow(AppSettings(primaryServerUrl = "http://server"))
 
         override suspend fun updateServerUrls(primaryUrl: String, fallbackUrl: String) = Unit
 
         override suspend fun setThemeMode(mode: ThemeMode) = Unit
 
         override suspend fun setAutoBookmark(enabled: Boolean) = Unit
+
+        override suspend fun setPlaybackSpeed(speed: Float) = settingsFlow.update { it.copy(playbackSpeed = speed) }
+
+        override suspend fun setPlaybackPitch(pitch: Float) = settingsFlow.update { it.copy(playbackPitch = pitch) }
+
+        override suspend fun setReaderFontSizeSp(sizeSp: Float) = Unit
     }
 
     /** Each request stays pending until the test answers it. */
@@ -127,6 +134,7 @@ class StreamingTtsEngineTest {
 
     private val client = FakeClient()
     private val adapter = FakeAdapter()
+    private val settings = FakeSettings()
     private val sentences = (0..9).map { "Sentence $it." }
 
     private fun TestScope.engine(unconfined: Boolean = false): StreamingTtsEngine {
@@ -134,7 +142,7 @@ class StreamingTtsEngineTest {
             if (unconfined) UnconfinedTestDispatcher(testScheduler) else StandardTestDispatcher(testScheduler)
         return StreamingTtsEngine(
             kokoroClient = client,
-            settingsRepository = FakeSettings(),
+            settingsRepository = settings,
             liveCacheManager = LiveCacheManager(temporaryFolder.root),
             playbackAdapter = adapter,
             sentenceSplitter = SentenceSplitter(),
@@ -529,6 +537,125 @@ class StreamingTtsEngineTest {
 
         emit(PlaybackEvent.PreviousRequested)
         assertEquals(0, engine.state.value.currentIndex)
+    }
+
+    @Test
+    fun `a jump remembers where it came from and plays the target`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed(3)
+
+        engine.jumpToSentence(2)
+
+        assertEquals(2, engine.state.value.currentIndex)
+        assertEquals(listOf(0), engine.state.value.jumpHistory)
+        assertEquals(0, engine.state.value.lastJumpOrigin)
+        assertTrue(engine.state.value.canUndoJump)
+        assertEquals("sentence_2.mp3", adapter.played.last())
+    }
+
+    @Test
+    fun `a jump while paused starts playing`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed(3)
+        engine.pause()
+
+        engine.jumpToSentence(1)
+
+        assertTrue(engine.state.value.isPlaying)
+        assertEquals("sentence_1.mp3", adapter.played.last())
+    }
+
+    @Test
+    fun `a jump to the current sentence resumes without adding history`() = runTest {
+        val engine = engine()
+        start(engine)
+        succeed()
+        engine.pause()
+
+        engine.jumpToSentence(0)
+
+        assertTrue(engine.state.value.isPlaying)
+        assertEquals(1, adapter.resumes)
+        assertFalse(engine.state.value.canUndoJump)
+    }
+
+    @Test
+    fun `undo steps back through stacked jumps without adding entries`() = runTest {
+        val engine = engine()
+        start(engine)
+        engine.jumpToSentence(4)
+        engine.jumpToSentence(7)
+        engine.jumpToSentence(99)
+        assertEquals(listOf(0, 4, 7), engine.state.value.jumpHistory)
+
+        engine.undoLastJump()
+        assertEquals(7, engine.state.value.currentIndex)
+        assertEquals(listOf(0, 4), engine.state.value.jumpHistory)
+
+        engine.undoLastJump()
+        engine.undoLastJump()
+        assertEquals(0, engine.state.value.currentIndex)
+        assertFalse(engine.state.value.canUndoJump)
+
+        engine.undoLastJump()
+        assertEquals(0, engine.state.value.currentIndex)
+    }
+
+    @Test
+    fun `jump history keeps only the latest entries`() = runTest {
+        val engine = engine()
+        start(engine)
+
+        repeat(25) { engine.jumpToSentence(if (it % 2 == 0) 5 else 6) }
+
+        val history = engine.state.value.jumpHistory
+        assertEquals(StreamingTtsEngine.MAX_JUMP_HISTORY, history.size)
+        // The first five of the 25 origins have been dropped.
+        assertEquals(5, history.first())
+        assertEquals(6, history.last())
+    }
+
+    @Test
+    fun `next and previous do not add jump history`() = runTest {
+        val engine = engine()
+        start(engine)
+
+        engine.nextSentence()
+        engine.nextSentence()
+        engine.previousSentence()
+
+        assertEquals(1, engine.state.value.currentIndex)
+        assertTrue(engine.state.value.jumpHistory.isEmpty())
+    }
+
+    @Test
+    fun `stop and a new session clear the jump history`() = runTest {
+        val engine = engine()
+        start(engine)
+        engine.jumpToSentence(3)
+        start(engine)
+        assertTrue(engine.state.value.jumpHistory.isEmpty())
+
+        engine.jumpToSentence(3)
+        engine.stop()
+
+        assertTrue(engine.state.value.jumpHistory.isEmpty())
+    }
+
+    @Test
+    fun `restores the saved speed and pitch and keeps them across sessions`() = runTest {
+        settings.settingsFlow.update { it.copy(playbackSpeed = 1.5f, playbackPitch = 1.1f) }
+        val engine = engine()
+        start(engine)
+        succeed()
+        engine.stop()
+
+        assertEquals(1.5f, engine.state.value.userSpeed, 0f)
+        assertEquals(1.1f, engine.state.value.userPitch, 0f)
+        assertEquals(1.8f, adapter.speeds.last(), 0.0001f)
+        assertEquals(0.99f, adapter.pitches.last(), 0.0001f)
     }
 
     @Test

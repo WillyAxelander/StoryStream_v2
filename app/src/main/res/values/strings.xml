@@ -46,6 +46,32 @@
     <string name="live_browser_title">In-App Browser</string>
     <string name="live_browser_body">Browse a page, pick the part you want spoken, and keep a story as a Web Book.</string>
 
+    <string name="live_clean">Clean</string>
+
+    <string name="action_dismiss">Dismiss</string>
+    <string name="player_collapse">Close player</string>
+    <string name="player_position_paused">Sentence %1$d of %2$d · Paused</string>
+    <string name="player_position_buffered">Sentence %1$d of %2$d · Buffered %3$d/%2$d</string>
+    <string name="player_idle_title">Nothing is playing</string>
+    <string name="player_idle_body">Start something from the Live tab and it will show up here.</string>
+    <string name="player_jump_hint">Double-tap any sentence to jump</string>
+    <string name="player_jump_action">Jump to this sentence</string>
+    <string name="player_return_to_current">Return to current</string>
+    <string name="player_undo_jump">Undo jump (sentence %1$d)</string>
+    <string name="player_scrubber">Sentence position</string>
+    <string name="player_scrub_position">%1$d / %2$d</string>
+    <string name="player_speed_chip">%1$s speed</string>
+    <string name="player_pitch_chip">%1$s pitch</string>
+    <string name="player_font_size">%1$d sp</string>
+    <string name="player_settings_title">Playback &amp; Reading</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_pitch">Pitch</string>
+    <string name="player_font_size_label">Font Size</string>
+    <string name="player_font_smaller">A-</string>
+    <string name="player_font_larger">A+</string>
+    <string name="player_font_preview">The story continues on the next page.</string>
+    <string name="player_reset_defaults">Reset defaults</string>
+
     <string name="settings_server_title">Kokoro Server</string>
     <string name="settings_primary_url_label">Primary Server URL (LAN)</string>
     <string name="settings_primary_url_placeholder" translatable="false">http://192.168.1.50:7860</string>

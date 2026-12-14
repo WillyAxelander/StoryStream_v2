@@ -19,7 +19,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -68,6 +70,15 @@ class StreamingTtsEngine(
     init {
         // Undispatched, so that no event can be emitted before the subscription exists.
         scope.launch(start = CoroutineStart.UNDISPATCHED) { playbackAdapter.events.collect(::onEvent) }
+        // Restores the saved speed and pitch, and follows later changes to them.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            settingsRepository.settingsFlow
+                .map { it.playbackSpeed to it.playbackPitch }
+                .distinctUntilChanged()
+                .collect { (speed, pitch) ->
+                    if (speed != current.userSpeed || pitch != current.userPitch) setSpeedAndPitch(speed, pitch)
+                }
+        }
     }
 
     fun startSession(title: String, rawText: String) = startSentences(title, sentenceSplitter.split(rawText))
@@ -125,6 +136,30 @@ class StreamingTtsEngine(
     fun seekToSentence(index: Int) {
         if (session == null) return
         moveTo(index.coerceIn(0, current.sentences.lastIndex), play = true, byUser = true)
+    }
+
+    /**
+     * Like [seekToSentence], but remembers where playback was so that [undoLastJump] can return
+     * there. A jump to the current sentence only makes sure that it is playing.
+     */
+    fun jumpToSentence(index: Int) {
+        if (session == null) return
+        val origin = current.currentIndex
+        val target = index.coerceIn(0, current.sentences.lastIndex)
+        if (target == origin) {
+            // Resuming a finished session would start over, so the last sentence is replayed.
+            if (current.isFinished) seekToSentence(target) else resume()
+            return
+        }
+        _state.update { it.copy(jumpHistory = (it.jumpHistory + origin).takeLast(MAX_JUMP_HISTORY)) }
+        seekToSentence(target)
+    }
+
+    fun undoLastJump() {
+        if (session == null) return
+        val origin = current.lastJumpOrigin ?: return
+        _state.update { it.copy(jumpHistory = it.jumpHistory.dropLast(1)) }
+        seekToSentence(origin)
     }
 
     fun setSpeedAndPitch(speed: Float, pitch: Float) {
@@ -350,6 +385,7 @@ class StreamingTtsEngine(
 
     companion object {
         const val DEFAULT_LOOKAHEAD = 4
+        const val MAX_JUMP_HISTORY = 20
         private const val MIN_SPEED = 0.5f
         private const val MAX_SPEED = 3.6f
         private const val MIN_PITCH = 0.5f

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An open book with an audio wave rising from it, kept inside the 66dp adaptive safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Audio wave -->
+    <path
+        android:pathData="M38,45 L38,51 M46,39 L46,55 M54,31 L54,59 M62,39 L62,55 M70,45 L70,51"
+        android:strokeColor="#F09D4B"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.5" />
+
+    <!-- Left page -->
+    <path
+        android:fillColor="#F09D4B"
+        android:pathData="M29,59 C38,58 47,61 52.5,66 L52.5,78 C46,73.5 38,71.5 29,72 Z" />
+
+    <!-- Right page -->
+    <path
+        android:fillColor="#F09D4B"
+        android:pathData="M79,59 C70,58 61,61 55.5,66 L55.5,78 C62,73.5 70,71.5 79,72 Z" />
+</vector>

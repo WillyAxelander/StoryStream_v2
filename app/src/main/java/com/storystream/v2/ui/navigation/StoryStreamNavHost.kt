@@ -1,5 +1,7 @@
 package com.storystream.v2.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
@@ -26,6 +28,10 @@ fun StoryStreamNavHost(
     NavHost(
         navController = navController,
         startDestination = TopLevelDestination.LIBRARY.route,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None },
         modifier = modifier,
     ) {
         composable(TopLevelDestination.LIBRARY.route) { entry ->

@@ -97,24 +97,18 @@ fun LiveScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                // Keep WebBrowserPane mounted so switching to Quick Read preserves the open webpage.
-                WebBrowserPane(
-                    viewModel = browserViewModel,
-                    onOpenPlayer = onOpenPlayer,
-                    onOpenBook = onOpenBook,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (browserViewModel.activeTab == LiveTabMode.QUICK_READ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.background,
+                when (browserViewModel.activeTab) {
+                    LiveTabMode.BROWSER -> WebBrowserPane(
+                        viewModel = browserViewModel,
+                        onOpenPlayer = onOpenPlayer,
+                        onOpenBook = onOpenBook,
                         modifier = Modifier.fillMaxSize(),
-                    ) {
-                        QuickReadPane(
-                            viewModel = viewModel,
-                            onOpenSettings = onOpenSettings,
-                            onOpenPlayer = onOpenPlayer,
-                        )
-                    }
+                    )
+                    LiveTabMode.QUICK_READ -> QuickReadPane(
+                        viewModel = viewModel,
+                        onOpenSettings = onOpenSettings,
+                        onOpenPlayer = onOpenPlayer,
+                    )
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.storystream.v2.ui.screens
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
@@ -12,8 +13,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,7 +121,10 @@ internal fun WebBrowserPane(
         val target = viewModel.resolveNavigationUrl(raw)
         if (target.isEmpty()) return
         focusManager.clearFocus()
-        webViewRef?.loadUrl(target)
+        val existing = webViewRef
+        if (existing != null) {
+            existing.loadUrl(target)
+        }
     }
 
     fun triggerReadPage() {
@@ -178,7 +185,12 @@ internal fun WebBrowserPane(
 
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.destroy()
+            webViewRef?.let { wv ->
+                val bundle = Bundle()
+                wv.saveState(bundle)
+                viewModel.webViewState = bundle
+                wv.destroy()
+            }
             webViewRef = null
         }
     }
@@ -203,33 +215,31 @@ internal fun WebBrowserPane(
             onOpenBookmarks = { showLibrarySheet = true },
         )
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            // Keep WebView mounted so switching back from home/navigation stays fast.
-            BrowserWebView(
-                scriptProvider = { viewModel.webScriptLoader.load() },
-                onWebViewReady = { webViewRef = it },
-                onPageStarted = viewModel::onPageStarted,
-                onPageFinished = viewModel::onPageFinished,
-                onTitleReceived = viewModel::onTitleReceived,
-                onProgressChanged = viewModel::onProgressChanged,
-                onNavigationChanged = viewModel::onNavigationStateChanged,
-                onElementPicked = viewModel::onElementPickedFromJs,
-                modifier = Modifier.fillMaxSize(),
-            )
-
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             if (viewModel.currentUrl.isBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.background,
+                BrowserHomePlaceholder(
+                    bookmarks = bookmarks,
+                    recentPages = recentPages,
+                    siteProfiles = siteProfiles,
+                    onOpenUrl = ::navigateTo,
                     modifier = Modifier.fillMaxSize(),
-                ) {
-                    BrowserHomePlaceholder(
-                        bookmarks = bookmarks,
-                        recentPages = recentPages,
-                        siteProfiles = siteProfiles,
-                        onOpenUrl = ::navigateTo,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                )
+            } else {
+                val bgColor = MaterialTheme.colorScheme.background.toArgb()
+                BrowserWebView(
+                    initialUrl = viewModel.currentUrl,
+                    savedState = viewModel.webViewState,
+                    backgroundColorArgb = bgColor,
+                    scriptProvider = { viewModel.webScriptLoader.load() },
+                    onWebViewReady = { webViewRef = it },
+                    onPageStarted = viewModel::onPageStarted,
+                    onPageFinished = viewModel::onPageFinished,
+                    onTitleReceived = viewModel::onTitleReceived,
+                    onProgressChanged = viewModel::onProgressChanged,
+                    onNavigationChanged = viewModel::onNavigationStateChanged,
+                    onElementPicked = viewModel::onElementPickedFromJs,
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                )
             }
 
             // Floating Tap-to-Pick panel
@@ -625,6 +635,9 @@ private fun PickerControlCard(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun BrowserWebView(
+    initialUrl: String,
+    savedState: Bundle?,
+    backgroundColorArgb: Int,
     scriptProvider: () -> String,
     onWebViewReady: (WebView) -> Unit,
     onPageStarted: (String) -> Unit,
@@ -640,11 +653,12 @@ private fun BrowserWebView(
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            WebView(context).apply {
-                layoutParams = ViewGroup.LayoutParams(
+            val webView = WebView(context).apply {
+                layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
+                setBackgroundColor(backgroundColorArgb)
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -704,7 +718,17 @@ private fun BrowserWebView(
                     }
                 }
 
-                onWebViewReady(this)
+                if (savedState != null && restoreState(savedState) != null) {
+                    onNavigationChanged(canGoBack(), canGoForward())
+                } else if (initialUrl.isNotBlank()) {
+                    loadUrl(initialUrl)
+                }
+            }
+            onWebViewReady(webView)
+            FrameLayout(context).apply {
+                clipChildren = true
+                clipToPadding = true
+                addView(webView)
             }
         },
     )

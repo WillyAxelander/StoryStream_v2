@@ -1,5 +1,6 @@
 package com.storystream.v2.ui.screens
 
+import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,6 +112,9 @@ class WebBrowserViewModel(
     var browserSessionId by mutableStateOf<String?>(null)
         private set
 
+    /** Saved WebView state (history + scroll position) preserved across tab switches. */
+    var webViewState: Bundle? = null
+
     var statusMessage by mutableStateOf<String?>(null)
         private set
 
@@ -126,6 +130,11 @@ class WebBrowserViewModel(
         val url = UrlHostHelper.normalizeUserInputToUrl(rawInput)
         if (url.isNotEmpty()) {
             addressInput = url
+            if (currentUrl.isBlank()) {
+                currentUrl = url
+                isLoading = true
+                loadProgress = 10
+            }
         }
         return url
     }

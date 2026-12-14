@@ -33,7 +33,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val SpeedPresets = listOf(0.85f, 1.0f, 1.25f, 1.5f, 2.0f)
-private val PitchPresets = listOf(0.9f, 1.0f, 1.1f)
 
 /** Formats a speed or pitch such as 1.0× or 1.25×. */
 internal fun multiplier(value: Float): String =
@@ -67,15 +66,7 @@ internal fun PlaybackSettingsSheet(
                 range = AppSettings.PLAYBACK_SPEED_RANGE,
                 presets = SpeedPresets,
                 onChange = viewModel::setSpeed,
-                onChangeFinished = viewModel::saveSpeedAndPitch,
-            )
-            MultiplierSetting(
-                label = stringResource(R.string.player_pitch),
-                value = state.userPitch,
-                range = AppSettings.PLAYBACK_PITCH_RANGE,
-                presets = PitchPresets,
-                onChange = viewModel::setPitch,
-                onChangeFinished = viewModel::saveSpeedAndPitch,
+                onChangeFinished = viewModel::saveSpeed,
             )
             FontSizeSetting(viewModel)
             TextButton(onClick = viewModel::resetDefaults, modifier = Modifier.align(Alignment.End)) {

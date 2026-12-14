@@ -67,16 +67,13 @@ class PlayerViewModel(
 
     fun dismissUndo() = showUndo(null)
 
-    /** Applied at once; call [saveSpeedAndPitch] when the adjustment is done. */
-    fun setSpeed(speed: Float) = engine.setSpeedAndPitch(speed, engine.state.value.userPitch)
+    /** Applied at once; call [saveSpeed] when the adjustment is done. */
+    fun setSpeed(speed: Float) = engine.setSpeedAndPitch(speed, AppSettings.DEFAULT_PLAYBACK_PITCH)
 
-    fun setPitch(pitch: Float) = engine.setSpeedAndPitch(engine.state.value.userSpeed, pitch)
-
-    fun saveSpeedAndPitch() {
-        val state = engine.state.value
+    fun saveSpeed() {
+        val speed = engine.state.value.userSpeed
         viewModelScope.launch {
-            settingsRepository.setPlaybackSpeed(state.userSpeed)
-            settingsRepository.setPlaybackPitch(state.userPitch)
+            settingsRepository.setPlaybackSpeed(speed)
         }
     }
 
@@ -92,7 +89,7 @@ class PlayerViewModel(
     fun resetDefaults() {
         engine.setSpeedAndPitch(AppSettings.DEFAULT_PLAYBACK_SPEED, AppSettings.DEFAULT_PLAYBACK_PITCH)
         setFontSize(AppSettings.DEFAULT_READER_FONT_SIZE_SP)
-        saveSpeedAndPitch()
+        saveSpeed()
         saveFontSize()
     }
 

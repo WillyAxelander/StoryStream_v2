@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
@@ -398,7 +399,8 @@ private fun ReturnPill(onClick: () -> Unit) {
 private fun UndoPill(origin: Int, onUndo: () -> Unit, onDismiss: () -> Unit) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.inverseSurface,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
         shadowElevation = 6.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -407,12 +409,12 @@ private fun UndoPill(origin: Int, onUndo: () -> Unit, onDismiss: () -> Unit) {
                     Icons.AutoMirrored.Rounded.Undo,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.inversePrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.player_undo_jump, origin + 1),
-                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
             IconButton(onClick = onDismiss) {
@@ -420,7 +422,7 @@ private fun UndoPill(origin: Int, onUndo: () -> Unit, onDismiss: () -> Unit) {
                     Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.action_dismiss),
                     modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.6f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -586,10 +588,6 @@ private fun TransportDock(
                     AssistChip(
                         onClick = onAdjust,
                         label = { Text(stringResource(R.string.player_speed_chip, multiplier(state.userSpeed))) },
-                    )
-                    AssistChip(
-                        onClick = onAdjust,
-                        label = { Text(stringResource(R.string.player_pitch_chip, multiplier(state.userPitch))) },
                     )
                     AssistChip(
                         onClick = onAdjust,

@@ -61,11 +61,9 @@
     <string name="player_scrubber">Sentence position</string>
     <string name="player_scrub_position">%1$d / %2$d</string>
     <string name="player_speed_chip">%1$s speed</string>
-    <string name="player_pitch_chip">%1$s pitch</string>
     <string name="player_font_size">%1$d sp</string>
     <string name="player_settings_title">Playback &amp; Reading</string>
     <string name="player_speed">Speed</string>
-    <string name="player_pitch">Pitch</string>
     <string name="player_font_size_label">Font Size</string>
     <string name="player_font_smaller">A-</string>
     <string name="player_font_larger">A+</string>

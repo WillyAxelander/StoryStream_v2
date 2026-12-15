@@ -18,6 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -93,12 +97,23 @@ private fun MultiplierSetting(
     onChange: (Float) -> Unit,
     onChangeFinished: () -> Unit,
 ) {
+    // Keep slider drags local so ExoPlayer/AudioTrack isn't hammered 60 times/sec mid-drag.
+    var draggingValue by remember(value) { mutableStateOf<Float?>(null) }
+    val displayValue = draggingValue ?: value
+
     Column {
-        SettingHeader(label, multiplier(value))
+        SettingHeader(label, multiplier(displayValue))
         Slider(
-            value = value,
-            onValueChange = { onChange(snap(it)) },
-            onValueChangeFinished = onChangeFinished,
+            value = displayValue,
+            onValueChange = { draggingValue = snap(it) },
+            onValueChangeFinished = {
+                val committed = draggingValue
+                draggingValue = null
+                if (committed != null) {
+                    onChange(committed)
+                    onChangeFinished()
+                }
+            },
             valueRange = range,
             modifier = Modifier.semantics { contentDescription = label },
         )
@@ -108,8 +123,9 @@ private fun MultiplierSetting(
         ) {
             presets.forEach { preset ->
                 FilterChip(
-                    selected = abs(value - preset) < 0.001f,
+                    selected = abs(displayValue - preset) < 0.001f,
                     onClick = {
+                        draggingValue = null
                         onChange(preset)
                         onChangeFinished()
                     },

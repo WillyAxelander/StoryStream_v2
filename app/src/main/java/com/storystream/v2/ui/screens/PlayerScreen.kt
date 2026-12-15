@@ -43,9 +43,9 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -139,6 +139,19 @@ fun PlayerScreen(
         if (!state.isActive) {
             IdleMessage(onBack, Modifier.weight(1f))
         } else {
+            if (state.isBookSession) {
+                ChapterNavigationBar(
+                    state = state,
+                    onPreviousChapter = {
+                        following = true
+                        viewModel.previousChapter()
+                    },
+                    onNextChapter = {
+                        following = true
+                        viewModel.nextChapter()
+                    },
+                )
+            }
             state.errorMessage?.let { ErrorStrip(it, onOpenSettings) }
             BookView(
                 state = state,
@@ -160,7 +173,6 @@ fun PlayerScreen(
             )
             TransportDock(
                 state = state,
-                fontSizeSp = viewModel.fontSizeSp,
                 onPlayPause = viewModel::togglePlayPause,
                 onPrevious = {
                     following = true
@@ -174,15 +186,6 @@ fun PlayerScreen(
                     following = true
                     viewModel.jumpToSentence(it)
                 },
-                onPreviousChapter = {
-                    following = true
-                    viewModel.previousChapter()
-                },
-                onNextChapter = {
-                    following = true
-                    viewModel.nextChapter()
-                },
-                onAdjust = { showSettings = true },
             )
         }
     }
@@ -562,16 +565,64 @@ private fun BookSentence(
 }
 
 @Composable
+private fun ChapterNavigationBar(
+    state: PlaybackState,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = onPreviousChapter,
+                enabled = state.hasPreviousChapter,
+            ) {
+                Icon(
+                    Icons.Rounded.KeyboardDoubleArrowLeft,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.player_prev_chapter_short))
+            }
+            Text(
+                text = stringResource(
+                    R.string.player_chapter_counter,
+                    state.chapterOrderIndex + 1,
+                    state.totalChapters,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(
+                onClick = onNextChapter,
+                enabled = state.hasNextChapter,
+            ) {
+                Text(stringResource(R.string.player_next_chapter_short))
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    Icons.Rounded.KeyboardDoubleArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
 private fun TransportDock(
     state: PlaybackState,
-    fontSizeSp: Float,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onJump: (Int) -> Unit,
-    onPreviousChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onAdjust: () -> Unit,
 ) {
     val lastIndex = state.sentences.lastIndex
     // Set while the slider is being dragged; nothing is requested until it is let go.
@@ -585,8 +636,9 @@ private fun TransportDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val scrubberLabel = stringResource(R.string.player_scrubber)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -611,68 +663,44 @@ private fun TransportDock(
                     )
                 }
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
+                    FilledTonalIconButton(
                         onClick = onPrevious,
                         enabled = state.currentIndex > 0 || state.hasPreviousChapter,
+                        modifier = Modifier.size(60.dp),
                     ) {
                         Icon(
                             Icons.Rounded.SkipPrevious,
                             stringResource(R.string.action_previous_sentence),
-                            Modifier.size(32.dp),
+                            Modifier.size(36.dp),
                         )
                     }
-                    Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
                         if (state.isBuffering) {
-                            CircularProgressIndicator(Modifier.size(80.dp), strokeWidth = 3.dp)
+                            CircularProgressIndicator(Modifier.size(92.dp), strokeWidth = 3.dp)
                         }
-                        FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(68.dp)) {
+                        FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(78.dp)) {
                             Icon(
                                 imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = stringResource(
                                     if (state.isPlaying) R.string.action_pause else R.string.action_play,
                                 ),
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(44.dp),
                             )
                         }
                     }
-                    IconButton(onClick = onNext, enabled = state.currentIndex < lastIndex) {
+                    FilledTonalIconButton(
+                        onClick = onNext,
+                        enabled = state.currentIndex < lastIndex,
+                        modifier = Modifier.size(60.dp),
+                    ) {
                         Icon(
                             Icons.Rounded.SkipNext,
                             stringResource(R.string.action_next_sentence),
-                            Modifier.size(32.dp),
+                            Modifier.size(36.dp),
                         )
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (state.isBookSession) {
-                        IconButton(onClick = onPreviousChapter, enabled = state.hasPreviousChapter) {
-                            Icon(
-                                Icons.Rounded.KeyboardDoubleArrowLeft,
-                                stringResource(R.string.player_previous_chapter),
-                            )
-                        }
-                    }
-                    AssistChip(
-                        onClick = onAdjust,
-                        label = { Text(stringResource(R.string.player_speed_chip, multiplier(state.userSpeed))) },
-                    )
-                    AssistChip(
-                        onClick = onAdjust,
-                        label = { Text(stringResource(R.string.player_font_size, fontSizeSp.roundToInt())) },
-                    )
-                    if (state.isBookSession) {
-                        IconButton(onClick = onNextChapter, enabled = state.hasNextChapter) {
-                            Icon(
-                                Icons.Rounded.KeyboardDoubleArrowRight,
-                                stringResource(R.string.player_next_chapter),
-                            )
-                        }
                     }
                 }
             }

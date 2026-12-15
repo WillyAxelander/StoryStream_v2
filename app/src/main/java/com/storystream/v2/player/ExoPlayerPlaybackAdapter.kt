@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -55,8 +56,12 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
 
     override fun playQueue(initialItems: List<QueuedSentence>, speed: Float, effectivePitch: Float) = onMain {
         val active = getOrCreatePlayer()
+        if (active.playerError != null) {
+            active.stop()
+            active.clearMediaItems()
+        }
         active.setMediaItems(initialItems.map(::mediaItem), /* startIndex = */ 0, C.TIME_UNSET)
-        active.playbackParameters = PlaybackParameters(speed, effectivePitch)
+        applyParametersIfChanged(active, speed, effectivePitch)
         active.prepare()
         active.play()
         connectSession()
@@ -68,7 +73,9 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
 
     override fun resume() = onMain {
         val active = player ?: return@onMain
-        if (active.playbackState == Player.STATE_IDLE) active.prepare()
+        if (active.playerError != null || active.playbackState == Player.STATE_IDLE) {
+            active.prepare()
+        }
         active.play()
         connectSession()
     }
@@ -79,7 +86,20 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
     }
 
     override fun setPlaybackParameters(speed: Float, effectivePitch: Float) = onMain {
-        player?.playbackParameters = PlaybackParameters(speed, effectivePitch)
+        val active = player ?: return@onMain
+        applyParametersIfChanged(active, speed, effectivePitch)
+    }
+
+    private fun applyParametersIfChanged(active: ExoPlayer, speed: Float, effectivePitch: Float) {
+        val safeSpeed = speed.coerceIn(MIN_EFFECTIVE_SPEED, MAX_EFFECTIVE_SPEED)
+        val safePitch = effectivePitch.coerceIn(MIN_EFFECTIVE_PITCH, MAX_EFFECTIVE_PITCH)
+        val current = active.playbackParameters
+        if (abs(current.speed - safeSpeed) < PARAM_EPSILON &&
+            abs(current.pitch - safePitch) < PARAM_EPSILON
+        ) {
+            return
+        }
+        active.playbackParameters = PlaybackParameters(safeSpeed, safePitch)
     }
 
     override fun release() = onMain {
@@ -177,5 +197,10 @@ class ExoPlayerPlaybackAdapter(context: Context) : AudioPlaybackAdapter {
 
     private companion object {
         const val ARTIST = "StoryStream"
+        const val MIN_EFFECTIVE_SPEED = 0.5f
+        const val MAX_EFFECTIVE_SPEED = 3.0f
+        const val MIN_EFFECTIVE_PITCH = 0.5f
+        const val MAX_EFFECTIVE_PITCH = 2.0f
+        const val PARAM_EPSILON = 0.005f
     }
 }
